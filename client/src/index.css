@@ -1,0 +1,208 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   VerveLearn Centralized Design System Tokens (Tailwind CSS v4)
+   Source: SkillTrack Learning App — VerveLearn Design System
+   ========================================================================== */
+
+@theme {
+  /* Semantic Brand & Status Accents */
+  --color-accent: #D97707;
+  --color-success: #166534;
+  --color-warning: #B56100;
+
+  /* Light Palette Tokens (Default) */
+  --color-primary: #004C22;
+  --color-on-primary: #FFFFFF;
+  --color-primary-container: #166534;
+  --color-on-primary-container: #93E0A2;
+
+  --color-secondary: #904D00;
+  --color-on-secondary: #FFFFFF;
+  --color-secondary-container: #FFDCC3;
+  --color-on-secondary-container: #4D2600;
+
+  --color-tertiary: #722736;
+  --color-on-tertiary: #FFFFFF;
+  --color-tertiary-container: #FFD9DD;
+  --color-on-tertiary-container: #3F0112;
+
+  --color-error: #BA1A1A;
+  --color-on-error: #FFFFFF;
+  --color-error-container: #FFDAD6;
+  --color-on-error-container: #93000A;
+
+  --color-background: #FAF8F5;
+  --color-on-background: #181D18;
+  --color-surface: #FAF8F5;
+  --color-surface-dim: #D7DBD4;
+  --color-surface-bright: #FAF8F5;
+  --color-surface-container-lowest: #FFFFFF;
+  --color-surface-container-low: #F3F2EC;
+  --color-surface-container: #EBEFE8;
+  --color-surface-container-high: #E6E9E2;
+  --color-surface-container-highest: #E0E4DC;
+  --color-on-surface: #181D18;
+  --color-surface-variant: #DBE5D9;
+  --color-on-surface-variant: #404940;
+
+  --color-outline: #707A6F;
+  --color-outline-variant: #C4C8C1;
+
+  --color-inverse-surface: #2D322D;
+  --color-inverse-on-surface: #EEF2EB;
+  --color-inverse-primary: #8BD79B;
+
+  /* Font Families */
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-headline: "Outfit", system-ui, sans-serif;
+  --font-title: "Hanken Grotesk", system-ui, sans-serif;
+  --font-body: "Hanken Grotesk", system-ui, sans-serif;
+  --font-label: "Hanken Grotesk", system-ui, sans-serif;
+  --font-metric: "Source Code Pro", ui-monospace, monospace;
+
+  /* Type Scale */
+  --text-display-lg: 2.5rem;
+  --text-display-lg--line-height: 2.875rem;
+  --text-display-lg--letter-spacing: -0.03125rem;
+  --text-display-lg--font-weight: 700;
+
+  --text-display-lg-mobile: 1.875rem;
+  --text-display-lg-mobile--line-height: 2.25rem;
+  --text-display-lg-mobile--letter-spacing: -0.015625rem;
+  --text-display-lg-mobile--font-weight: 700;
+
+  --text-headline-lg: 1.75rem;
+  --text-headline-lg--line-height: 2.125rem;
+  --text-headline-lg--letter-spacing: -0.015625rem;
+  --text-headline-lg--font-weight: 600;
+
+  --text-headline-md: 1.375rem;
+  --text-headline-md--line-height: 1.75rem;
+  --text-headline-md--letter-spacing: -0.009375rem;
+  --text-headline-md--font-weight: 600;
+
+  --text-title-lg: 1.125rem;
+  --text-title-lg--line-height: 1.5rem;
+  --text-title-lg--font-weight: 600;
+
+  --text-title-md: 1rem;
+  --text-title-md--line-height: 1.375rem;
+  --text-title-md--font-weight: 600;
+
+  --text-body-lg: 1rem;
+  --text-body-lg--line-height: 1.5rem;
+  --text-body-lg--font-weight: 400;
+
+  --text-body-md: 0.875rem;
+  --text-body-md--line-height: 1.3125rem;
+  --text-body-md--font-weight: 400;
+
+  --text-label-lg: 0.875rem;
+  --text-label-lg--line-height: 1.125rem;
+  --text-label-lg--letter-spacing: 0.00625rem;
+  --text-label-lg--font-weight: 600;
+
+  --text-label-sm: 0.75rem;
+  --text-label-sm--line-height: 1rem;
+  --text-label-sm--letter-spacing: 0.0125rem;
+  --text-label-sm--font-weight: 500;
+
+  --text-metric-lg: 1.75rem;
+  --text-metric-lg--line-height: 2.125rem;
+  --text-metric-lg--letter-spacing: -0.03125rem;
+  --text-metric-lg--font-weight: 700;
+
+  --text-metric-md: 1rem;
+  --text-metric-md--line-height: 1.25rem;
+  --text-metric-md--font-weight: 600;
+
+  /* Spacing Rhythm */
+  --spacing-gutter-xs: 0.25rem;
+  --spacing-gutter-sm: 0.5rem;
+  --spacing-gutter-md: 1rem;
+  --spacing-gutter-lg: 1.5rem;
+  --spacing-gutter-xl: 2rem;
+  --spacing-section: 2.5rem;
+  --spacing-page-margin: 2rem;
+
+  /* Shape Radii */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+
+  /* Motion */
+  --ease-state-change: ease-out;
+  --ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-surface-exit: cubic-bezier(0.3, 0, 1, 1);
+}
+
+/* Dark Theme Overrides (activated via .dark on <html>) */
+.dark {
+  --color-primary: #8BD79B;
+  --color-on-primary: #003918;
+  --color-primary-container: #166534;
+  --color-on-primary-container: #93E0A2;
+
+  --color-secondary: #FFB77D;
+  --color-on-secondary: #4D2600;
+  --color-secondary-container: #6E3900;
+  --color-on-secondary-container: #FFDCC3;
+
+  --color-tertiary: #FFB2BB;
+  --color-on-tertiary: #5C1626;
+  --color-tertiary-container: #792D3B;
+  --color-on-tertiary-container: #FFD9DD;
+
+  --color-error: #FFB4AB;
+  --color-on-error: #690005;
+  --color-error-container: #93000A;
+  --color-on-error-container: #FFDAD6;
+
+  --color-background: #101410;
+  --color-on-background: #E0E4DC;
+  --color-surface: #101410;
+  --color-surface-dim: #101410;
+  --color-surface-bright: #363A35;
+  --color-surface-container-lowest: #0B0F0B;
+  --color-surface-container-low: #181D18;
+  --color-surface-container: #1C211C;
+  --color-surface-container-high: #272B26;
+  --color-surface-container-highest: #323631;
+  --color-on-surface: #E0E4DC;
+  --color-surface-variant: #404940;
+  --color-on-surface-variant: #BFC9BD;
+
+  --color-outline: #899388;
+  --color-outline-variant: #404940;
+
+  --color-inverse-surface: #E0E4DC;
+  --color-inverse-on-surface: #2D322D;
+  --color-inverse-primary: #1F6C3A;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-surface);
+    color: var(--color-on-surface);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .material-symbols-outlined {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    line-height: 1 !important;
+    box-sizing: content-box;
+    overflow: hidden;
+    white-space: nowrap;
+    direction: ltr;
+    vertical-align: middle;
+    font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+  }
+}
