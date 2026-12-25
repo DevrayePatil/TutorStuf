@@ -1,206 +1,201 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { Badge, Button, Card, Icon, Input, Tabs } from '../components/ui'
-import type { TabOption } from '../components/ui'
+import { Badge, Button, ButtonLink, Card, Icon, Input } from '../components/ui'
 import { useLibrary } from '../context/useLibrary'
-import { SUBJECTS } from '../data/learningData'
-import type { Subject } from '../data/learningData'
-
-type LibraryFilter = 'all' | 'in-library' | 'chemistry' | 'biology' | 'quantitative'
-
-function getStatusPillText(subject: Subject, inLibrary: boolean) {
-  if (!inLibrary) return 'Available'
-  if (subject.status === 'completed' && subject.score !== undefined) {
-    return `Completed · ${subject.score}%`
-  }
-  if (subject.status === 'learning' && subject.score !== undefined) {
-    return `Learning · ${subject.score}%`
-  }
-  return 'Added · 0%'
-}
+import { ApiError } from '../lib/api'
+import { listBooks } from '../lib/booksApi'
+import type { BookSummary } from '../types/books'
+import { formatUploadedDate } from '../types/files'
 
 export function SubjectLibraryPage() {
-  const { isInLibrary, toggleSubject, libraryCount } = useLibrary()
-  const [activeFilter, setActiveFilter] = useState<LibraryFilter>('all')
+  const { selectedBookIds, toggleBook } = useLibrary()
+  const [books, setBooks] = useState<BookSummary[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
 
-  const filterOptions: TabOption<LibraryFilter>[] = useMemo(
-    () => [
-      { id: 'all', label: `All subjects (${SUBJECTS.length})` },
-      { id: 'in-library', label: `In my library (${libraryCount})` },
-      { id: 'chemistry', label: 'Chemistry' },
-      { id: 'biology', label: 'Biology' },
-      { id: 'quantitative', label: 'Physics & Stats' },
-    ],
-    [libraryCount],
+  useEffect(() => {
+    const controller = new AbortController()
+    void listBooks(controller.signal)
+      .then((items) => {
+        setBooks(items)
+        setError(null)
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        setError(err instanceof ApiError ? err.message : 'Unable to load your books.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoading(false)
+        }
+      })
+    return () => controller.abort()
+  }, [])
+
+  const myBooks = useMemo(
+    () => books.filter((book) => selectedBookIds.has(book.id)),
+    [books, selectedBookIds],
   )
 
-  const filteredSubjects = useMemo(() => {
+  const filteredBooks = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
-    return SUBJECTS.filter((subject) => {
-      const inLib = isInLibrary(subject.id)
-      const matchesFilter =
-        activeFilter === 'all' ||
-        (activeFilter === 'in-library' && inLib) ||
-        subject.category === activeFilter
-      const matchesSearch =
-        !query ||
-        subject.title.toLowerCase().includes(query) ||
-        subject.summary.toLowerCase().includes(query) ||
-        subject.categoryLabel.toLowerCase().includes(query)
-      return matchesFilter && matchesSearch
-    })
-  }, [activeFilter, searchQuery, isInLibrary])
+    if (!query) return myBooks
+    return myBooks.filter(
+      (book) =>
+        book.title.toLowerCase().includes(query) ||
+        (book.author?.toLowerCase().includes(query) ?? false) ||
+        (book.subject?.toLowerCase().includes(query) ?? false),
+    )
+  }, [myBooks, searchQuery])
 
   return (
     <div className="flex flex-col gap-gutter-xl">
-      <div className="flex flex-col justify-between gap-gutter-md border-b border-outline-variant pb-gutter-lg md:flex-row md:items-end">
+      <header className="flex flex-col justify-between gap-gutter-md border-b border-outline-variant pb-gutter-lg md:flex-row md:items-end">
         <div className="flex max-w-prose flex-col gap-gutter-xs">
-          <h1 className="font-headline text-headline-lg text-on-surface">Subject Library</h1>
+          <h1 className="font-headline text-headline-lg text-on-surface">My learning</h1>
           <p className="text-pretty font-body text-body-lg text-on-surface-variant">
-            Select subjects to add to your personal library and unlock chapters, AI tutor sessions, and scored assessments.
+            Books you selected from the Library for quick access to chapters and concepts.
           </p>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-gutter-sm">
           <Badge variant="success" icon="bookmark_added" iconSize="text-[16px]" className="py-gutter-sm">
             <span className="font-metric tabular-nums">
-              {libraryCount} {libraryCount === 1 ? 'subject' : 'subjects'} in library
+              {myBooks.length} {myBooks.length === 1 ? 'book' : 'books'}
             </span>
           </Badge>
+          <ButtonLink to="/" variant="secondary" size="md">
+            <Icon name="menu_book" className="text-[18px]" />
+            <span>Browse Library</span>
+          </ButtonLink>
         </div>
-      </div>
+      </header>
 
-      <div className="flex flex-col justify-between gap-gutter-md lg:flex-row lg:items-center">
-        <Tabs
-          ariaLabel="Filter subjects by category"
-          variant="pills"
-          options={filterOptions}
-          value={activeFilter}
-          onChange={setActiveFilter}
-        />
+      {error ? (
+        <div
+          role="alert"
+          className="flex items-center gap-gutter-sm rounded-md border border-error/25 bg-error-container px-gutter-md py-gutter-sm font-body text-body-md text-on-error-container"
+        >
+          <Icon name="error" className="shrink-0 text-[18px]" />
+          <span>{error}</span>
+        </div>
+      ) : null}
 
-        <div className="relative w-full lg:w-80">
-          <label htmlFor="subject-search" className="sr-only">
-            Search subjects
+      {myBooks.length > 0 ? (
+        <div className="relative w-full sm:w-80">
+          <label htmlFor="my-learning-search" className="sr-only">
+            Search your books
           </label>
           <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-on-surface-variant">
             <Icon name="search" className="text-[18px]" />
           </span>
           <Input
-            id="subject-search"
+            id="my-learning-search"
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search subjects or topics..."
+            placeholder="Search your books..."
             className="pl-10"
           />
         </div>
-      </div>
+      ) : null}
 
-      {filteredSubjects.length === 0 ? (
+      {isLoading ? (
+        <Card variant="tonal" padding="xl" as="div" className="flex items-center justify-center gap-gutter-sm">
+          <Icon name="progress_activity" className="animate-spin text-[22px] text-primary" />
+          <span className="font-body text-body-md text-on-surface-variant">
+            Loading your books...
+          </span>
+        </Card>
+      ) : myBooks.length === 0 ? (
         <Card variant="tonal" padding="xl" as="div" className="flex flex-col items-center gap-gutter-sm text-center">
-          <Icon name="menu_book" className="text-[32px] text-on-surface-variant" />
-          <h2 className="font-headline text-title-lg text-on-surface">No matching subjects</h2>
+          <Icon name="bookmark_add" className="text-[32px] text-on-surface-variant" />
+          <h2 className="font-headline text-title-lg text-on-surface">No books selected yet</h2>
+          <p className="max-w-md font-body text-body-md text-on-surface-variant">
+            Go to the Library and click &ldquo;Add to My learning&rdquo; on any book to see it here.
+          </p>
+          <ButtonLink to="/" variant="primary" size="md" className="mt-gutter-xs">
+            <Icon name="menu_book" className="text-[18px]" />
+            <span>Browse Library</span>
+          </ButtonLink>
+        </Card>
+      ) : filteredBooks.length === 0 ? (
+        <Card variant="tonal" padding="xl" as="div" className="flex flex-col items-center gap-gutter-sm text-center">
+          <Icon name="search_off" className="text-[32px] text-on-surface-variant" />
+          <h2 className="font-headline text-title-lg text-on-surface">No matching books</h2>
           <p className="font-body text-body-md text-on-surface-variant">
-            Try clearing your search term or switching back to All subjects.
+            Try clearing your search term to see all your selected books.
           </p>
           <Button
             variant="secondary"
             size="md"
             className="mt-gutter-xs"
-            onClick={() => {
-              setActiveFilter('all')
-              setSearchQuery('')
-            }}
+            onClick={() => setSearchQuery('')}
           >
-            Reset filters
+            Clear search
           </Button>
         </Card>
       ) : (
-        <section
-          aria-label="Available subjects"
-          className="grid grid-cols-1 items-stretch gap-gutter-lg md:grid-cols-2 lg:grid-cols-3"
-        >
-          {filteredSubjects.map((subject) => {
-            const inLib = isInLibrary(subject.id)
-            const statusText = getStatusPillText(subject, inLib)
-
-            return (
-              <Card
-                key={subject.id}
-                padding="lg"
-                className="flex h-full flex-col justify-between gap-gutter-md"
-              >
+        <ul className="grid grid-cols-1 gap-gutter-lg md:grid-cols-2">
+          {filteredBooks.map((book) => (
+            <li key={book.id}>
+              <Card padding="lg" className="flex h-full flex-col justify-between gap-gutter-md">
                 <div className="flex flex-col gap-gutter-sm">
-                  <div className="flex items-center justify-between gap-gutter-sm">
-                    <span className="font-body text-label-sm text-on-surface-variant">
-                      {subject.categoryLabel}
+                  <div className="flex min-w-0 items-center gap-gutter-sm">
+                    <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-surface-variant text-primary">
+                      <Icon name="menu_book" className="text-[22px]" />
                     </span>
-                    <span
-                      className={`inline-flex items-center rounded-full px-gutter-sm py-gutter-xs font-body text-label-sm tabular-nums ${
-                        inLib
-                          ? 'bg-surface-variant text-primary'
-                          : 'border border-outline-variant bg-surface-container-low text-on-surface-variant'
-                      }`}
-                    >
-                      {statusText}
-                    </span>
+                    <div className="flex min-w-0 flex-col">
+                      <h2 className="truncate font-headline text-title-lg text-on-surface">
+                        <Link
+                          to={`/books/${book.id}`}
+                          className="hover:text-primary hover:underline"
+                        >
+                          {book.title}
+                        </Link>
+                      </h2>
+                      <span className="truncate font-body text-label-sm text-on-surface-variant">
+                        {book.author ? `${book.author} · ` : ''}
+                        {book.subject ? `${book.subject} · ` : ''}
+                        {formatUploadedDate(book.created_at)}
+                      </span>
+                    </div>
                   </div>
 
-                  <h2 className="font-headline text-title-lg text-on-surface">
-                    {inLib ? (
-                      <Link
-                        to={`/subjects/${subject.id}`}
-                        className="hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      >
-                        {subject.title}
-                      </Link>
-                    ) : (
-                      subject.title
-                    )}
-                  </h2>
-
-                  <p className="text-pretty font-body text-body-md text-on-surface-variant">
-                    {subject.summary}
-                  </p>
+                  {book.chapter_count > 0 ? (
+                    <div className="flex flex-wrap gap-gutter-md font-metric text-label-sm tabular-nums text-on-surface-variant">
+                      <span>{book.page_count} pages</span>
+                      <span>{book.chapter_count} chapters</span>
+                      {book.concept_count > 0 ? <span>{book.concept_count} concepts</span> : null}
+                    </div>
+                  ) : (
+                    <p className="font-body text-body-md text-on-surface-variant">
+                      Being prepared — check back shortly.
+                    </p>
+                  )}
                 </div>
 
-                <div className="flex flex-col gap-gutter-md border-t border-surface-container pt-gutter-sm">
-                  <div className="flex items-center justify-between gap-gutter-sm">
-                    <span className="font-metric text-label-sm tabular-nums text-on-surface-variant">
-                      {subject.chapters} chapters
-                    </span>
-                    <span className="font-metric text-label-sm tabular-nums text-on-surface-variant">
-                      {subject.assessments} unit tests
-                    </span>
-                  </div>
+                <div className="flex flex-wrap items-center justify-between gap-gutter-sm border-t border-surface-container pt-gutter-sm">
+                  <ButtonLink to={`/books/${book.id}`} variant="soft" size="sm">
+                    <Icon name="menu_book" className="text-[16px]" />
+                    <span>Open chapters</span>
+                  </ButtonLink>
 
-                  <div className="flex items-center gap-gutter-sm">
-                    <Button
-                      variant={inLib ? 'soft' : 'primary'}
-                      fullWidth
-                      aria-pressed={inLib}
-                      onClick={() => toggleSubject(subject.id)}
-                    >
-                      <Icon name={inLib ? 'check_circle' : 'add'} className="text-[18px]" />
-                      <span>{inLib ? 'In library' : 'Add to library'}</span>
-                    </Button>
-                    {inLib ? (
-                      <Link
-                        to={`/subjects/${subject.id}`}
-                        aria-label={`Open ${subject.title} chapters`}
-                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-outline-variant bg-surface-container-lowest text-on-surface transition-colors duration-[120ms] ease-out hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      >
-                        <Icon name="arrow_forward" className="text-[18px]" />
-                      </Link>
-                    ) : null}
-                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => toggleBook(book.id)}
+                    className="text-on-surface-variant hover:text-error"
+                  >
+                    <Icon name="bookmark_remove" className="text-[18px]" />
+                    <span>Remove</span>
+                  </Button>
                 </div>
               </Card>
-            )
-          })}
-        </section>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )

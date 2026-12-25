@@ -149,7 +149,7 @@ export function LoginPage() {
 
       <footer className="border-t border-surface-container pt-gutter-sm text-center">
         <p className="font-body text-body-md text-on-surface-variant">
-          New to VerveLearn?{' '}
+          New to TutorStuf?{' '}
           <Link to="/register" className="font-medium text-primary hover:underline">
             Create an account
           </Link>

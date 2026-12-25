@@ -15,6 +15,7 @@ export interface BadgeProps {
   variant?: BadgeVariant
   icon?: string
   iconSize?: string
+  iconClassName?: string
   className?: string
   children: ReactNode
 }
@@ -23,6 +24,7 @@ export function Badge({
   variant = 'neutral',
   icon,
   iconSize = 'text-[14px]',
+  iconClassName = '',
   className = '',
   children,
 }: BadgeProps) {
@@ -32,7 +34,7 @@ export function Badge({
       role="status"
       className={`inline-flex items-center justify-center gap-gutter-xs rounded-full font-body text-label-sm ${paddingClass} ${BADGE_CLASSES[variant]} ${className}`.trim()}
     >
-      {icon ? <Icon name={icon} className={iconSize} /> : null}
+      {icon ? <Icon name={icon} className={`${iconSize} ${iconClassName}`.trim()} /> : null}
       <span>{children}</span>
     </span>
   )

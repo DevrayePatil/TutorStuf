@@ -1,4 +1,5 @@
 export type StudyTrack = 'premed' | 'engineering' | 'cs' | 'business'
+export type UserRole = 'user' | 'admin'
 
 export const STUDY_TRACK_LABELS: Record<StudyTrack, string> = {
   premed: 'STEM & Pre-Med Sciences',
@@ -12,6 +13,7 @@ export interface User {
   name: string
   email: string
   study_track: StudyTrack
+  role: UserRole
   created_at: string
 }
 

@@ -22,7 +22,7 @@ export function BrandMark({ to = '/', size = 'sm' }: BrandMarkProps) {
         <Icon name="school" className={iconClass} />
       </span>
       <span className={`font-headline text-on-surface ${textClass}`}>
-        VerveLearn
+        TutorStuf
       </span>
     </Link>
   )

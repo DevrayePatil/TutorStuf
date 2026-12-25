@@ -91,7 +91,7 @@ def _issue_session(
     access_token, expires_in = create_access_token(user.id, settings)
     raw_refresh = generate_refresh_token()
     store_refresh_token(
-        settings.resolved_database_path,
+        settings.resolved_database_url,
         token_hash=hash_refresh_token(raw_refresh),
         user_id=user.id,
         expires_in_days=settings.refresh_token_expire_days,
@@ -110,7 +110,9 @@ def _issue_session(
     )
 
 
-@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED
+)
 def register(
     payload: RegisterRequest,
     response: Response,
@@ -118,7 +120,7 @@ def register(
 ) -> AuthResponse:
     try:
         user = create_user(
-            settings.resolved_database_path,
+            settings.resolved_database_url,
             name=payload.name,
             email=payload.email,
             study_track=payload.study_track,
@@ -139,7 +141,7 @@ def login(
     response: Response,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AuthResponse:
-    user = get_user_by_email(settings.resolved_database_path, payload.email)
+    user = get_user_by_email(settings.resolved_database_url, payload.email)
     if user is None:
         verify_dummy_password(payload.password)
         raise HTTPException(
@@ -176,7 +178,7 @@ def refresh_session(
     new_refresh = generate_refresh_token()
     try:
         user = rotate_refresh_token(
-            settings.resolved_database_path,
+            settings.resolved_database_url,
             old_token_hash=hash_refresh_token(raw_refresh),
             new_token_hash=hash_refresh_token(new_refresh),
             expires_in_days=settings.refresh_token_expire_days,
@@ -212,7 +214,7 @@ def logout(
     raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
     if raw_refresh:
         revoke_refresh_token(
-            settings.resolved_database_path,
+            settings.resolved_database_url,
             hash_refresh_token(raw_refresh),
         )
     _clear_auth_cookies(response, settings)
@@ -232,7 +234,7 @@ def update_me(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> UserPublic:
     updated = update_user(
-        settings.resolved_database_path,
+        settings.resolved_database_url,
         current_user.id,
         name=payload.name,
         study_track=payload.study_track,

@@ -228,6 +228,11 @@ export function LearnerProfilePage() {
                   <Badge variant="success" icon="verified">
                     {trackLabel}
                   </Badge>
+                  {user?.role === 'admin' ? (
+                    <Badge variant="warning" icon="admin_panel_settings">
+                      Admin
+                    </Badge>
+                  ) : null}
                 </div>
                 <p className="max-w-prose text-pretty font-body text-body-lg text-on-surface-variant">
                   {user ? user.email : LEARNER_PROFILE.trackSummary}

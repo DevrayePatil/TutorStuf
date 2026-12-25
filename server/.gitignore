@@ -11,6 +11,7 @@ wheels/
 
 # Authentication secrets
 .jwt_secret
+.admin_credentials
 
 # SQLite databases
 *.db

@@ -1,31 +1,37 @@
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from server.config import Settings, get_settings
-from server.db import init_db
+from server.db import dispose_engine, ensure_admin_user, init_db
 from server.main import create_app
+from server.security import hash_password
 
 
 class AuthApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self._tmpdir.name) / "test.db"
+        self.db_url = f"sqlite:///{self.db_path.as_posix()}"
         self.settings = Settings(
+            _env_file=None,
             app_env="test",
-            database_path=str(self.db_path),
+            database_url=self.db_url,
+            data_dir=self._tmpdir.name,
+            admin_password="",
             jwt_secret_key="test-secret-key-at-least-32-bytes-long",
             cookie_secure=False,
         )
-        init_db(self.db_path)
+        init_db(self.db_url)
         self.app = create_app()
         self.app.dependency_overrides[get_settings] = lambda: self.settings
         self.client = TestClient(self.app)
 
     def tearDown(self) -> None:
         self.client.close()
+        dispose_engine(self.db_url)
         self._tmpdir.cleanup()
 
     def _register(
@@ -54,11 +60,16 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(body["user"]["name"], "Ada Lovelace")
         self.assertEqual(body["user"]["email"], "ada@example.edu")
         self.assertEqual(body["user"]["study_track"], "cs")
+        self.assertEqual(body["user"]["role"], "user")
         self.assertIn("access_token", body)
         self.assertEqual(body["token_type"], "bearer")
         set_cookie_headers = res.headers.get_list("set-cookie")
-        self.assertTrue(any("access_token=" in h and "HttpOnly" in h for h in set_cookie_headers))
-        self.assertTrue(any("refresh_token=" in h and "HttpOnly" in h for h in set_cookie_headers))
+        self.assertTrue(
+            any("access_token=" in h and "HttpOnly" in h for h in set_cookie_headers)
+        )
+        self.assertTrue(
+            any("refresh_token=" in h and "HttpOnly" in h for h in set_cookie_headers)
+        )
 
         # 2. Duplicate registration (case-insensitive) returns 409
         dup = self._register(email="ada@example.edu")
@@ -146,6 +157,97 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(self._register(password="short").status_code, 422)
         self.assertEqual(self._register(name="   ").status_code, 422)
         self.assertEqual(self._register(email="not-an-email").status_code, 422)
+
+    def test_admin_cannot_be_self_assigned_on_register(self) -> None:
+        res = self.client.post(
+            "/api/auth/register",
+            json={
+                "name": "Sneaky User",
+                "email": "sneaky@example.edu",
+                "study_track": "cs",
+                "role": "admin",
+                "password": "supersecret123",
+            },
+        )
+        self.assertEqual(res.status_code, 201, res.text)
+        self.assertEqual(res.json()["user"]["role"], "user")
+
+    def test_admin_credentials_resolution_and_seeding(self) -> None:
+        creds = self.settings.resolve_admin_credentials()
+        self.assertIsNotNone(creds)
+        assert creds is not None
+        email, password = creds
+        self.assertEqual(email, "admin@teachstuf.com")
+        self.assertTrue(len(password) >= 16)
+
+        # Repeated calls return the exact same generated development credentials
+        self.assertEqual(self.settings.resolve_admin_credentials(), creds)
+
+        # Production without explicit ADMIN_PASSWORD does not auto-generate
+        prod_settings = Settings(
+            app_env="production",
+            database_url="postgresql+psycopg://user:pass@localhost:5432/prod",
+            data_dir=self._tmpdir.name,
+            admin_password="",
+            jwt_secret_key="prod-secret-key-at-least-32-bytes-long",
+        )
+        self.assertIsNone(prod_settings.resolve_admin_credentials())
+
+        # postgres:// and postgresql:// URLs normalize to postgresql+psycopg://
+        self.assertEqual(
+            Settings(
+                _env_file=None, database_url="postgres://u:p@host/db"
+            ).resolved_database_url,
+            "postgresql+psycopg://u:p@host/db",
+        )
+        self.assertEqual(
+            Settings(
+                _env_file=None, database_url="postgresql://u:p@host/db"
+            ).resolved_database_url,
+            "postgresql+psycopg://u:p@host/db",
+        )
+        # Individual DATABASE_* fields build and URL-encode postgresql+psycopg:// URL
+        built = Settings(
+            _env_file=None,
+            database_url="",
+            database_host="localhost",
+            database_port=5432,
+            database_user="postgres",
+            database_password="p@ss:word/1#2",
+            database_name="tutor_stuf",
+        ).resolved_database_url
+        self.assertEqual(
+            built,
+            "postgresql+psycopg://postgres:p%40ss%3Aword%2F1%232@localhost:5432/tutor_stuf",
+        )
+
+        # Seeding creates an admin user and is idempotent
+        admin = ensure_admin_user(
+            self.db_url,
+            name="Admin",
+            email=email,
+            study_track="cs",
+            password_hash=hash_password(password),
+        )
+        self.assertEqual(admin.role, "admin")
+
+        login_res = self.client.post(
+            "/api/auth/login",
+            json={"email": email, "password": password},
+        )
+        self.assertEqual(login_res.status_code, 200, login_res.text)
+        self.assertEqual(login_res.json()["user"]["role"], "admin")
+
+        # Calling ensure_admin_user again leaves the existing admin intact
+        second = ensure_admin_user(
+            self.db_url,
+            name="Admin",
+            email=email,
+            study_track="cs",
+            password_hash=hash_password("different-password-ignored"),
+        )
+        self.assertEqual(second.id, admin.id)
+        self.assertEqual(second.role, "admin")
 
 
 if __name__ == "__main__":

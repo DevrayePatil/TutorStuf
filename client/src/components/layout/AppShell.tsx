@@ -1,13 +1,46 @@
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../../context/useAuth'
 import { LEARNER_PROFILE } from '../../data/learningData'
-import { getUserInitials } from '../../types/auth'
-import { Badge, BrandMark, Button, ButtonLink, Icon } from '../ui'
+import { Badge, BrandMark } from '../ui'
+import { ProfileMenu } from './ProfileMenu'
 
-const NAV_ITEMS = [
-  { to: '/', label: 'My learning', match: (pathname: string) => pathname === '/' || pathname.startsWith('/subjects') && !pathname.includes('/assessment') },
-  { to: '/subjects/orgo2/chapters/7/assessment', label: 'Assessments', match: (pathname: string) => pathname.includes('/assessment') },
-  { to: '/profile', label: 'Profile', match: (pathname: string) => pathname.startsWith('/profile') },
+const LIBRARY_NAV_ITEM = {
+  to: '/',
+  label: 'Library',
+  match: (pathname: string) =>
+    pathname === '/' ||
+    pathname === '/library' ||
+    pathname === '/books' ||
+    (pathname.startsWith('/books/') && !pathname.startsWith('/books/upload')),
+}
+
+const MY_LEARNING_NAV_ITEM = {
+  to: '/subjects',
+  label: 'My learning',
+  match: (pathname: string) => pathname.startsWith('/subjects') && !pathname.includes('/assessment'),
+}
+
+const ASSESSMENTS_NAV_ITEM = {
+  to: '/subjects/orgo2/chapters/7/assessment',
+  label: 'Assessments',
+  match: (pathname: string) => pathname.includes('/assessment'),
+}
+
+const ADMIN_UPLOAD_NAV_ITEM = {
+  to: '/books/upload',
+  label: 'Upload book',
+  match: (pathname: string) => pathname.startsWith('/books/upload'),
+}
+
+const LEARNER_NAV_ITEMS = [
+  LIBRARY_NAV_ITEM,
+  MY_LEARNING_NAV_ITEM,
+  ASSESSMENTS_NAV_ITEM,
+]
+
+const ADMIN_NAV_ITEMS = [
+  LIBRARY_NAV_ITEM,
+  ADMIN_UPLOAD_NAV_ITEM,
 ]
 
 export function AppShell() {
@@ -15,8 +48,11 @@ export function AppShell() {
   const navigate = useNavigate()
   const { user, logout } = useAuth()
 
+  const isAdmin = user?.role === 'admin'
+  const navItems = isAdmin ? ADMIN_NAV_ITEMS : LEARNER_NAV_ITEMS
+
   const displayName = user?.name ?? LEARNER_PROFILE.name
-  const initials = getUserInitials(displayName)
+  const isProfileActive = pathname.startsWith('/profile')
 
   async function handleSignOut() {
     await logout()
@@ -31,7 +67,7 @@ export function AppShell() {
             <BrandMark to="/" />
 
             <nav aria-label="Primary navigation" className="hidden items-center gap-gutter-xs md:flex">
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const isActive = item.match(pathname)
                 return (
                   <NavLink
@@ -52,32 +88,19 @@ export function AppShell() {
           </div>
 
           <div className="flex items-center gap-gutter-sm sm:gap-gutter-md">
-            <Badge variant="warning" icon="local_fire_department" iconSize="text-[16px]" className="hidden sm:inline-flex">
-              <span className="tabular-nums">{LEARNER_PROFILE.streakLabel}</span>
-            </Badge>
+            {!isAdmin ? (
+              <Badge variant="warning" icon="local_fire_department" iconSize="text-[16px]" className="hidden sm:inline-flex">
+                <span className="tabular-nums">{LEARNER_PROFILE.streakLabel}</span>
+              </Badge>
+            ) : null}
 
-            <ButtonLink to="/subjects/orgo2/chapters/7/assessment" variant="primary" size="lg" className="hidden sm:inline-flex">
-              <Icon name="play_arrow" className="text-[18px]" />
-              <span>Continue test</span>
-            </ButtonLink>
-
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void handleSignOut()}
-              className="hidden sm:inline-flex"
-            >
-              <Icon name="logout" className="text-[18px]" />
-              <span>Sign out</span>
-            </Button>
-
-            <Link
-              to="/profile"
-              aria-label={`View ${displayName}'s profile`}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-outline-variant bg-surface-variant font-headline text-label-lg text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-            >
-              {initials}
-            </Link>
+            <ProfileMenu
+              displayName={displayName}
+              email={user?.email}
+              isAdmin={isAdmin}
+              isProfileActive={isProfileActive}
+              onSignOut={() => void handleSignOut()}
+            />
           </div>
         </div>
 
@@ -85,7 +108,7 @@ export function AppShell() {
           aria-label="Mobile navigation"
           className="flex items-center gap-gutter-xs overflow-x-auto border-t border-surface-container px-gutter-md py-gutter-xs md:hidden"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive = item.match(pathname)
             return (
               <NavLink
@@ -102,13 +125,6 @@ export function AppShell() {
               </NavLink>
             )
           })}
-          <button
-            type="button"
-            onClick={() => void handleSignOut()}
-            className="ml-auto shrink-0 cursor-pointer rounded-md px-gutter-sm py-gutter-xs font-body text-label-sm text-on-surface-variant hover:text-primary"
-          >
-            Sign out
-          </button>
         </nav>
       </header>
 

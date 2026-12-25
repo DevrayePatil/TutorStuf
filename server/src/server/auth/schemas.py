@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 StudyTrack = Literal["premed", "engineering", "cs", "business"]
+UserRole = Literal["user", "admin"]
 
 
 class RegisterRequest(BaseModel):
@@ -51,6 +52,7 @@ class UserPublic(BaseModel):
     name: str
     email: EmailStr
     study_track: StudyTrack
+    role: UserRole
     created_at: str
 
 
