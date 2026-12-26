@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Button, Icon } from '../ui'
+import { ChapterAudioPlayer } from './ChapterAudioPlayer'
 import { MarkdownView } from './MarkdownView'
 
 export interface ParsedBookPage {
@@ -13,6 +14,8 @@ export interface ChapterPageReaderProps {
   isMarkdown: boolean
   onOpenPdfAtPage?: (pageNumber: number) => void
   allowSourceToggle?: boolean
+  activePageIndex?: number
+  onPageIndexChange?: (pageIndex: number) => void
 }
 
 const PAGE_MARKER_LINE_RE = /^<!--\s*page:\s*(\d+)\s*-->$/gim
@@ -85,16 +88,20 @@ export function ChapterPageReader({
   isMarkdown,
   onOpenPdfAtPage,
   allowSourceToggle = true,
+  activePageIndex,
+  onPageIndexChange,
 }: ChapterPageReaderProps) {
   const pages = splitContentIntoPages(text, fallbackStartPage)
   const hasMultiplePages = pages.length > 1
-  const [pageIndex, setPageIndex] = useState(0)
+  const [internalPageIndex, setInternalPageIndex] = useState(0)
   const [viewAll, setViewAll] = useState(false)
   const [showSource, setShowSource] = useState(false)
   const [copied, setCopied] = useState(false)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
+  const contentContainerRef = useRef<HTMLDivElement>(null)
 
-  const safeIndex = Math.min(Math.max(0, pageIndex), pages.length - 1)
+  const rawIndex = activePageIndex !== undefined ? activePageIndex : internalPageIndex
+  const safeIndex = Math.min(Math.max(0, rawIndex), pages.length - 1)
   const currentPage = pages[safeIndex]
   const displayedText = viewAll ? text : currentPage.content
   const activePdfPage = viewAll ? pages[0].pageNumber : currentPage.pageNumber
@@ -102,7 +109,11 @@ export function ChapterPageReader({
 
   function goToPage(nextIndex: number) {
     const clamped = Math.min(Math.max(0, nextIndex), pages.length - 1)
-    setPageIndex(clamped)
+    setViewAll(false)
+    if (activePageIndex === undefined) {
+      setInternalPageIndex(clamped)
+    }
+    onPageIndexChange?.(clamped)
     scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -125,9 +136,9 @@ export function ChapterPageReader({
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-outline-variant bg-surface-container-lowest">
+    <div className="rounded-lg border border-outline-variant bg-surface-container-lowest">
       {/* Top Reader Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-surface-container bg-surface-container-low/70 px-gutter-md py-gutter-xs">
+      <div className="flex flex-wrap items-center justify-between gap-gutter-sm rounded-t-lg border-b border-surface-container bg-surface-container-low/70 px-gutter-md py-gutter-xs">
         <div className="flex flex-wrap items-center gap-gutter-sm">
           {hasMultiplePages && !viewAll ? (
             <span className="font-metric text-label-sm tabular-nums text-on-surface">
@@ -185,6 +196,14 @@ export function ChapterPageReader({
             </Button>
           ) : null}
 
+          <ChapterAudioPlayer
+            key={`${activePdfPage}-${viewAll ? 'all' : safeIndex}`}
+            text={displayedText}
+            compact
+            highlightContainerRef={contentContainerRef}
+            scrollContainerRef={scrollContainerRef}
+          />
+
           <Button variant="ghost" size="sm" onClick={() => void handleCopy()}>
             <Icon name={copied ? 'check' : 'content_copy'} className="text-[16px]" />
             <span>{copied ? 'Copied' : 'Copy'}</span>
@@ -197,22 +216,24 @@ export function ChapterPageReader({
         ref={scrollContainerRef}
         className="max-h-[44rem] overflow-y-auto px-gutter-lg py-gutter-xl sm:px-gutter-xl"
       >
-        {isMarkdown && (!allowSourceToggle || !showSource) ? (
-          <div className="mx-auto max-w-3xl">
-            <MarkdownView content={displayedText} onPageClick={onOpenPdfAtPage} />
-          </div>
-        ) : (
-          <pre className="whitespace-pre-wrap font-metric text-body-md leading-relaxed text-on-surface">
-            {displayedText}
-          </pre>
-        )}
+        <div ref={contentContainerRef}>
+          {isMarkdown && (!allowSourceToggle || !showSource) ? (
+            <div className="mx-auto max-w-3xl">
+              <MarkdownView content={displayedText} onPageClick={onOpenPdfAtPage} />
+            </div>
+          ) : (
+            <pre className="whitespace-pre-wrap font-metric text-body-md leading-relaxed text-on-surface">
+              {displayedText}
+            </pre>
+          )}
+        </div>
       </div>
 
       {/* Bottom Page Pagination Bar */}
       {hasMultiplePages && !viewAll ? (
         <nav
           aria-label="Chapter page pagination"
-          className="flex flex-wrap items-center justify-between gap-gutter-sm border-t border-surface-container bg-surface-container-low/70 px-gutter-md py-gutter-sm"
+          className="flex flex-wrap items-center justify-between gap-gutter-sm rounded-b-lg border-t border-surface-container bg-surface-container-low/70 px-gutter-md py-gutter-sm"
         >
           <Button
             variant="secondary"

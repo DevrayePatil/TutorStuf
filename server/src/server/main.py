@@ -7,10 +7,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from server.auth import router as auth_router
 from server.books import router as books_router
 from server.books.repository import mark_interrupted_books_failed
+from server.books.router import assessments_router, library_router
 from server.config import Settings, get_settings
 from server.db import dispose_engines, ensure_admin_user, init_db
 from server.files import router as files_router
 from server.security import hash_password
+from server.tts import router as tts_router
 
 
 @asynccontextmanager
@@ -55,7 +57,10 @@ def create_app() -> FastAPI:
 
     application.include_router(auth_router)
     application.include_router(books_router)
+    application.include_router(library_router)
+    application.include_router(assessments_router)
     application.include_router(files_router)
+    application.include_router(tts_router)
 
     @application.get("/")
     def read_root() -> dict[str, str]:
@@ -64,6 +69,12 @@ def create_app() -> FastAPI:
     @application.get("/api/health")
     def health_check() -> dict[str, str]:
         return {"status": "ok"}
+
+    @application.get("/api/config")
+    def public_config() -> dict[str, int]:
+        return {
+            "max_upload_size_bytes": get_settings().max_upload_size_bytes,
+        }
 
     return application
 

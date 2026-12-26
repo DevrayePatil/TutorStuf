@@ -4,18 +4,24 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import Float, bindparam, cast, delete, func, select
 
 from server.db import session_scope
 from server.models import (
+    EMBEDDING_DIMENSIONS,
     Book,
     BookArtifact,
     BookAsset,
     BookChunk,
     BookEvent,
     Chapter,
+    ChapterAssessment,
+    ChapterAssessmentAttempt,
     Concept,
     FileItem,
+    TutorChatMessage,
+    UserLibraryBook,
 )
 
 
@@ -876,9 +882,17 @@ def search_book_chunks(
         is_postgres = bind.dialect.name == "postgresql"
 
         if is_postgres:
-            distance = BookChunk.embedding.cosine_distance(query_embedding).label(
-                "distance"
+            query_param = cast(
+                bindparam(
+                    "query_vec",
+                    value=query_embedding,
+                    type_=Vector(EMBEDDING_DIMENSIONS),
+                ),
+                Vector(EMBEDDING_DIMENSIONS),
             )
+            distance = BookChunk.embedding.op("<=>", return_type=Float)(
+                query_param
+            ).label("distance")
             stmt = (
                 select(BookChunk, Chapter, distance)
                 .join(Chapter, BookChunk.chapter_id == Chapter.id)
@@ -930,3 +944,388 @@ def search_book_chunks(
             )
         scored.sort(key=lambda item: item["similarity"], reverse=True)
         return scored[:limit]
+
+
+def _serialize_attempt(attempt: ChapterAssessmentAttempt) -> dict[str, Any]:
+    return {
+        "id": attempt.id,
+        "assessment_id": attempt.assessment_id,
+        "score": attempt.score,
+        "total_questions": attempt.total_questions,
+        "score_percent": attempt.score_percent,
+        "answers": {str(k): int(v) for k, v in (attempt.answers_json or {}).items()},
+        "completed_at": _format_ts(attempt.completed_at),
+    }
+
+
+def _serialize_assessment(
+    assessment: ChapterAssessment,
+    chapter: Chapter,
+    *,
+    latest_attempt: ChapterAssessmentAttempt | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": assessment.id,
+        "book_id": assessment.book_id,
+        "chapter_id": assessment.chapter_id,
+        "chapter_number": chapter.chapter_number,
+        "chapter_title": chapter.title,
+        "questions": list(assessment.questions_json or []),
+        "created_at": _format_ts(assessment.created_at),
+        "latest_attempt": (
+            _serialize_attempt(latest_attempt) if latest_attempt is not None else None
+        ),
+    }
+
+
+def save_chapter_assessment(
+    database_url: str,
+    *,
+    book_id: str,
+    chapter_id: str,
+    created_by: str,
+    questions: list[dict[str, Any]],
+) -> dict[str, Any]:
+    now = _utc_now()
+    with session_scope(database_url) as session:
+        chapter = session.scalar(
+            select(Chapter).where(Chapter.id == chapter_id, Chapter.book_id == book_id)
+        )
+        if chapter is None:
+            raise ValueError("Chapter not found")
+        record = ChapterAssessment(
+            id=str(uuid.uuid4()),
+            book_id=book_id,
+            chapter_id=chapter_id,
+            created_by=created_by,
+            question_count=len(questions),
+            questions_json=questions,
+            created_at=now,
+        )
+        session.add(record)
+        session.flush()
+        return _serialize_assessment(record, chapter)
+
+
+def get_latest_chapter_assessment(
+    database_url: str,
+    *,
+    book_id: str,
+    chapter_id: str,
+    user_id: str,
+) -> dict[str, Any] | None:
+    with session_scope(database_url) as session:
+        row = session.execute(
+            select(ChapterAssessment, Chapter)
+            .join(Chapter, Chapter.id == ChapterAssessment.chapter_id)
+            .where(
+                ChapterAssessment.book_id == book_id,
+                ChapterAssessment.chapter_id == chapter_id,
+            )
+            .order_by(ChapterAssessment.created_at.desc())
+            .limit(1)
+        ).first()
+        if row is None:
+            return None
+        assessment, chapter = row
+        latest_attempt = session.scalar(
+            select(ChapterAssessmentAttempt)
+            .where(
+                ChapterAssessmentAttempt.assessment_id == assessment.id,
+                ChapterAssessmentAttempt.user_id == user_id,
+            )
+            .order_by(ChapterAssessmentAttempt.completed_at.desc())
+            .limit(1)
+        )
+        return _serialize_assessment(
+            assessment,
+            chapter,
+            latest_attempt=latest_attempt,
+        )
+
+
+def get_assessment_for_user(
+    database_url: str,
+    *,
+    assessment_id: str,
+    user_id: str,
+) -> dict[str, Any] | None:
+    with session_scope(database_url) as session:
+        row = session.execute(
+            select(ChapterAssessment, Chapter)
+            .join(Chapter, Chapter.id == ChapterAssessment.chapter_id)
+            .where(ChapterAssessment.id == assessment_id)
+        ).first()
+        if row is None:
+            return None
+        assessment, chapter = row
+        latest_attempt = session.scalar(
+            select(ChapterAssessmentAttempt)
+            .where(
+                ChapterAssessmentAttempt.assessment_id == assessment.id,
+                ChapterAssessmentAttempt.user_id == user_id,
+            )
+            .order_by(ChapterAssessmentAttempt.completed_at.desc())
+            .limit(1)
+        )
+        return _serialize_assessment(
+            assessment,
+            chapter,
+            latest_attempt=latest_attempt,
+        )
+
+
+def submit_chapter_assessment_attempt(
+    database_url: str,
+    *,
+    book_id: str,
+    chapter_id: str,
+    assessment_id: str,
+    user_id: str,
+    answers: dict[str, int],
+) -> dict[str, Any] | None:
+    now = _utc_now()
+    with session_scope(database_url) as session:
+        assessment = session.scalar(
+            select(ChapterAssessment).where(
+                ChapterAssessment.id == assessment_id,
+                ChapterAssessment.book_id == book_id,
+                ChapterAssessment.chapter_id == chapter_id,
+            )
+        )
+        if assessment is None:
+            return None
+
+        questions = list(assessment.questions_json or [])
+        total = len(questions)
+        if total == 0:
+            raise ValueError("Assessment contains no questions")
+
+        valid_answers: dict[str, int] = {}
+        score = 0
+        for q in questions:
+            q_id = str(q.get("id", ""))
+            if not q_id or q_id not in answers:
+                continue
+            chosen = answers[q_id]
+            if not isinstance(chosen, int) or not (0 <= chosen <= 3):
+                continue
+            valid_answers[q_id] = chosen
+            if chosen == int(q.get("correct_index", -1)):
+                score += 1
+
+        score_percent = round((score / total) * 100)
+        attempt = ChapterAssessmentAttempt(
+            id=str(uuid.uuid4()),
+            assessment_id=assessment.id,
+            user_id=user_id,
+            answers_json=valid_answers,
+            score=score,
+            total_questions=total,
+            score_percent=score_percent,
+            completed_at=now,
+        )
+        session.add(attempt)
+        session.flush()
+        return _serialize_attempt(attempt)
+
+
+def list_completed_assessments_for_user(
+    database_url: str,
+    *,
+    user_id: str,
+) -> list[dict[str, Any]]:
+    with session_scope(database_url) as session:
+        rows = session.execute(
+            select(ChapterAssessmentAttempt, ChapterAssessment, Chapter, Book)
+            .join(
+                ChapterAssessment,
+                ChapterAssessment.id == ChapterAssessmentAttempt.assessment_id,
+            )
+            .join(Chapter, Chapter.id == ChapterAssessment.chapter_id)
+            .join(Book, Book.id == ChapterAssessment.book_id)
+            .where(ChapterAssessmentAttempt.user_id == user_id)
+            .order_by(ChapterAssessmentAttempt.completed_at.desc())
+        ).all()
+
+        results: list[dict[str, Any]] = []
+        for attempt, assessment, chapter, book in rows:
+            results.append(
+                {
+                    "attempt_id": attempt.id,
+                    "assessment_id": assessment.id,
+                    "book_id": book.id,
+                    "book_title": book.title,
+                    "book_subject": book.subject,
+                    "chapter_id": chapter.id,
+                    "chapter_number": chapter.chapter_number,
+                    "chapter_title": chapter.title,
+                    "score": attempt.score,
+                    "total_questions": attempt.total_questions,
+                    "score_percent": attempt.score_percent,
+                    "completed_at": _format_ts(attempt.completed_at),
+                }
+            )
+        return results
+
+
+def list_user_library_book_ids(database_url: str, *, user_id: str) -> list[str]:
+    with session_scope(database_url) as session:
+        rows = session.scalars(
+            select(UserLibraryBook.book_id)
+            .where(UserLibraryBook.user_id == user_id)
+            .order_by(UserLibraryBook.added_at.desc())
+        ).all()
+        return [str(book_id) for book_id in rows]
+
+
+def add_book_to_user_library(
+    database_url: str,
+    *,
+    user_id: str,
+    book_id: str,
+) -> list[str] | None:
+    now = _utc_now()
+    with session_scope(database_url) as session:
+        book_exists = session.scalar(select(Book.id).where(Book.id == book_id))
+        if book_exists is None:
+            return None
+        existing = session.scalar(
+            select(UserLibraryBook.id).where(
+                UserLibraryBook.user_id == user_id,
+                UserLibraryBook.book_id == book_id,
+            )
+        )
+        if existing is None:
+            session.add(
+                UserLibraryBook(
+                    id=str(uuid.uuid4()),
+                    user_id=user_id,
+                    book_id=book_id,
+                    added_at=now,
+                )
+            )
+            session.flush()
+        rows = session.scalars(
+            select(UserLibraryBook.book_id)
+            .where(UserLibraryBook.user_id == user_id)
+            .order_by(UserLibraryBook.added_at.desc())
+        ).all()
+        return [str(bid) for bid in rows]
+
+
+def remove_book_from_user_library(
+    database_url: str,
+    *,
+    user_id: str,
+    book_id: str,
+) -> list[str]:
+    with session_scope(database_url) as session:
+        session.execute(
+            delete(UserLibraryBook).where(
+                UserLibraryBook.user_id == user_id,
+                UserLibraryBook.book_id == book_id,
+            )
+        )
+        rows = session.scalars(
+            select(UserLibraryBook.book_id)
+            .where(UserLibraryBook.user_id == user_id)
+            .order_by(UserLibraryBook.added_at.desc())
+        ).all()
+        return [str(bid) for bid in rows]
+
+
+def _serialize_tutor_message(msg: TutorChatMessage) -> dict[str, Any]:
+    return {
+        "id": msg.id,
+        "role": msg.role,
+        "content": msg.content,
+        "sources": list(msg.sources_json or []),
+        "retrieval_mode": msg.retrieval_mode,
+        "created_at": _format_ts(msg.created_at),
+    }
+
+
+def save_tutor_exchange(
+    database_url: str,
+    *,
+    user_id: str,
+    book_id: str,
+    chapter_id: str | None,
+    question: str,
+    answer: str,
+    sources: list[dict[str, Any]],
+    retrieval_mode: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    now = _utc_now()
+    user_msg = TutorChatMessage(
+        id=str(uuid.uuid4()),
+        user_id=user_id,
+        book_id=book_id,
+        chapter_id=chapter_id,
+        role="user",
+        content=question.strip(),
+        sources_json=[],
+        retrieval_mode=None,
+        created_at=now,
+    )
+    assistant_msg = TutorChatMessage(
+        id=str(uuid.uuid4()),
+        user_id=user_id,
+        book_id=book_id,
+        chapter_id=chapter_id,
+        role="assistant",
+        content=answer,
+        sources_json=sources,
+        retrieval_mode=retrieval_mode,
+        created_at=now.replace(microsecond=min(999999, now.microsecond + 1)),
+    )
+    with session_scope(database_url) as session:
+        session.add(user_msg)
+        session.add(assistant_msg)
+        session.flush()
+        return _serialize_tutor_message(user_msg), _serialize_tutor_message(
+            assistant_msg
+        )
+
+
+def list_tutor_messages(
+    database_url: str,
+    *,
+    user_id: str,
+    book_id: str,
+    chapter_id: str | None,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    with session_scope(database_url) as session:
+        stmt = select(TutorChatMessage).where(
+            TutorChatMessage.user_id == user_id,
+            TutorChatMessage.book_id == book_id,
+        )
+        if chapter_id:
+            stmt = stmt.where(TutorChatMessage.chapter_id == chapter_id)
+        else:
+            stmt = stmt.where(TutorChatMessage.chapter_id.is_(None))
+        rows = session.scalars(
+            stmt.order_by(TutorChatMessage.created_at.asc()).limit(limit)
+        ).all()
+        return [_serialize_tutor_message(msg) for msg in rows]
+
+
+def clear_tutor_messages(
+    database_url: str,
+    *,
+    user_id: str,
+    book_id: str,
+    chapter_id: str | None,
+) -> None:
+    with session_scope(database_url) as session:
+        stmt = delete(TutorChatMessage).where(
+            TutorChatMessage.user_id == user_id,
+            TutorChatMessage.book_id == book_id,
+        )
+        if chapter_id:
+            stmt = stmt.where(TutorChatMessage.chapter_id == chapter_id)
+        else:
+            stmt = stmt.where(TutorChatMessage.chapter_id.is_(None))
+        session.execute(stmt)

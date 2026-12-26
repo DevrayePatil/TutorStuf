@@ -1,7 +1,6 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../../context/useAuth'
-import { LEARNER_PROFILE } from '../../data/learningData'
-import { Badge, BrandMark } from '../ui'
+import { BrandMark } from '../ui'
 import { ProfileMenu } from './ProfileMenu'
 
 const LIBRARY_NAV_ITEM = {
@@ -21,15 +20,10 @@ const MY_LEARNING_NAV_ITEM = {
 }
 
 const ASSESSMENTS_NAV_ITEM = {
-  to: '/subjects/orgo2/chapters/7/assessment',
+  to: '/assessments',
   label: 'Assessments',
-  match: (pathname: string) => pathname.includes('/assessment'),
-}
-
-const ADMIN_UPLOAD_NAV_ITEM = {
-  to: '/books/upload',
-  label: 'Upload book',
-  match: (pathname: string) => pathname.startsWith('/books/upload'),
+  match: (pathname: string) =>
+    pathname.startsWith('/assessments') || pathname.includes('/assessment'),
 }
 
 const LEARNER_NAV_ITEMS = [
@@ -40,7 +34,7 @@ const LEARNER_NAV_ITEMS = [
 
 const ADMIN_NAV_ITEMS = [
   LIBRARY_NAV_ITEM,
-  ADMIN_UPLOAD_NAV_ITEM,
+  ASSESSMENTS_NAV_ITEM,
 ]
 
 export function AppShell() {
@@ -51,7 +45,7 @@ export function AppShell() {
   const isAdmin = user?.role === 'admin'
   const navItems = isAdmin ? ADMIN_NAV_ITEMS : LEARNER_NAV_ITEMS
 
-  const displayName = user?.name ?? LEARNER_PROFILE.name
+  const displayName = user?.name ?? 'Learner'
   const isProfileActive = pathname.startsWith('/profile')
 
   async function handleSignOut() {
@@ -88,12 +82,6 @@ export function AppShell() {
           </div>
 
           <div className="flex items-center gap-gutter-sm sm:gap-gutter-md">
-            {!isAdmin ? (
-              <Badge variant="warning" icon="local_fire_department" iconSize="text-[16px]" className="hidden sm:inline-flex">
-                <span className="tabular-nums">{LEARNER_PROFILE.streakLabel}</span>
-              </Badge>
-            ) : null}
-
             <ProfileMenu
               displayName={displayName}
               email={user?.email}

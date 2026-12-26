@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { Badge, Button, ButtonLink, Card, Icon, ProgressBar } from '../components/ui'
+import { UploadBookModal } from '../components/books/UploadBookModal'
+import { Badge, Button, ButtonLink, Card, Icon, ProgressBar, Skeleton } from '../components/ui'
 import { useAuth } from '../context/useAuth'
 import { useLibrary } from '../context/useLibrary'
 import { ApiError } from '../lib/api'
@@ -15,7 +16,7 @@ import { formatFileSize, formatUploadedDate } from '../types/files'
 
 export function BooksPage() {
   const { user } = useAuth()
-  const { isInMyLearning, toggleBook } = useLibrary()
+  const { isInMyLearning, addBook } = useLibrary()
   const isAdmin = user?.role === 'admin'
 
   const [books, setBooks] = useState<BookSummary[]>([])
@@ -23,6 +24,7 @@ export function BooksPage() {
   const [error, setError] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [uploadModalOpen, setUploadModalOpen] = useState(false)
 
   const refreshBooks = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -106,10 +108,10 @@ export function BooksPage() {
           </Badge>
 
           {isAdmin ? (
-            <ButtonLink to="/books/upload" variant="primary" size="md">
+            <Button variant="primary" size="md" onClick={() => setUploadModalOpen(true)}>
               <Icon name="upload_file" className="text-[18px]" />
               <span>Upload PDF book</span>
-            </ButtonLink>
+            </Button>
           ) : null}
         </div>
       </header>
@@ -130,12 +132,39 @@ export function BooksPage() {
       ) : null}
 
       {isLoading ? (
-        <Card variant="tonal" padding="xl" as="div" className="flex items-center justify-center gap-gutter-sm">
-          <Icon name="progress_activity" className="animate-spin text-[22px] text-primary" />
-          <span className="font-body text-body-md text-on-surface-variant">
-            Loading library books...
-          </span>
-        </Card>
+        <ul
+          aria-busy="true"
+          aria-label="Loading library books"
+          className="grid grid-cols-1 gap-gutter-lg md:grid-cols-2"
+        >
+          {[0, 1, 2, 3].map((idx) => (
+            <li key={idx}>
+              <Card padding="lg" className="flex h-full flex-col justify-between gap-gutter-md">
+                <div className="flex flex-col gap-gutter-sm">
+                  <div className="flex items-start justify-between gap-gutter-sm">
+                    <div className="flex min-w-0 flex-1 items-center gap-gutter-sm">
+                      <Skeleton className="h-10 w-10 shrink-0 rounded-md" />
+                      <div className="flex flex-1 flex-col gap-gutter-xs">
+                        <Skeleton className="h-5 w-3/5" />
+                        <Skeleton className="h-3.5 w-2/5" />
+                      </div>
+                    </div>
+                    <Skeleton className="h-6 w-16 shrink-0 rounded-full" />
+                  </div>
+                  <div className="flex gap-gutter-md">
+                    <Skeleton className="h-3.5 w-16" />
+                    <Skeleton className="h-3.5 w-20" />
+                    <Skeleton className="h-3.5 w-20" />
+                  </div>
+                </div>
+                <div className="flex items-center gap-gutter-sm border-t border-surface-container pt-gutter-sm">
+                  <Skeleton className="h-8 w-32 rounded-md" />
+                  <Skeleton className="h-8 w-36 rounded-md" />
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ul>
       ) : books.length === 0 ? (
         <Card variant="tonal" padding="xl" as="div" className="flex flex-col items-center gap-gutter-sm text-center">
           <Icon name="menu_book" className="text-[32px] text-on-surface-variant" />
@@ -148,10 +177,15 @@ export function BooksPage() {
               : 'No books have been uploaded yet. Check back soon.'}
           </p>
           {isAdmin ? (
-            <ButtonLink to="/books/upload" variant="primary" size="md" className="mt-gutter-xs">
+            <Button
+              variant="primary"
+              size="md"
+              className="mt-gutter-xs"
+              onClick={() => setUploadModalOpen(true)}
+            >
               <Icon name="upload_file" className="text-[18px]" />
               <span>Upload first PDF book</span>
-            </ButtonLink>
+            </Button>
           ) : null}
         </Card>
       ) : (
@@ -188,22 +222,18 @@ export function BooksPage() {
                         </div>
                       </div>
 
-                      {isAdmin || !isProcessing || book.chapter_count > 0 ? (
+                      {isAdmin ? (
                         <Badge
-                          variant={
-                            !isAdmin && isProcessing
-                              ? 'success'
-                              : getBookStatusBadgeVariant(book.status)
-                          }
+                          variant={getBookStatusBadgeVariant(book.status)}
                           className="shrink-0"
                         >
-                          {!isAdmin && isProcessing ? 'Ready' : BOOK_STATUS_LABELS[book.status]}
+                          {BOOK_STATUS_LABELS[book.status]}
                         </Badge>
-                      ) : (
+                      ) : isProcessing && book.chapter_count === 0 ? (
                         <Badge variant="neutral" className="shrink-0">
                           Preparing
                         </Badge>
-                      )}
+                      ) : null}
                     </div>
 
                     {isProcessing && (isAdmin || book.chapter_count === 0) ? (
@@ -250,20 +280,20 @@ export function BooksPage() {
                       </ButtonLink>
 
                       {!isAdmin ? (
-                        <Button
-                          variant={isInMyLearning(book.id) ? 'secondary' : 'primary'}
-                          size="sm"
-                          aria-pressed={isInMyLearning(book.id)}
-                          onClick={() => toggleBook(book.id)}
-                        >
-                          <Icon
-                            name={isInMyLearning(book.id) ? 'bookmark_added' : 'bookmark_add'}
-                            className="text-[16px]"
-                          />
-                          <span>
-                            {isInMyLearning(book.id) ? 'In My learning' : 'Add to My learning'}
-                          </span>
-                        </Button>
+                        isInMyLearning(book.id) ? (
+                          <Badge variant="success" icon="bookmark_added" iconSize="text-[15px]">
+                            In My learning
+                          </Badge>
+                        ) : (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => void addBook(book.id)}
+                          >
+                            <Icon name="bookmark_add" className="text-[16px]" />
+                            <span>Add to My learning</span>
+                          </Button>
+                        )
                       ) : null}
                     </div>
 
@@ -307,6 +337,16 @@ export function BooksPage() {
           })}
         </ul>
       )}
+
+      {isAdmin ? (
+        <UploadBookModal
+          open={uploadModalOpen}
+          onClose={() => setUploadModalOpen(false)}
+          onUploaded={(created) => {
+            setBooks((prev) => [created, ...prev.filter((b) => b.id !== created.id)])
+          }}
+        />
+      ) : null}
     </div>
   )
 }

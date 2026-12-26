@@ -38,6 +38,36 @@ def resolve_safe_path(base_dir: Path, relative_or_absolute: Path) -> Path:
     return target
 
 
+def resolve_stored_book_path(
+    book_dir: Path,
+    book_id: str,
+    stored_path: str,
+) -> Path:
+    """Resolve a stored artifact/asset path safely inside ``book_dir``.
+
+    Supports both relative paths and legacy absolute paths created on another
+    machine or directory (e.g. ``C:\\other\\data\\books\\<book_id>\\raw\\...``).
+    """
+    base = book_dir.resolve()
+    raw = stored_path.strip()
+    if not raw:
+        raise ValueError("Invalid artifact storage path")
+
+    candidate = Path(raw)
+    try:
+        return resolve_safe_path(base, candidate)
+    except ValueError:
+        # Handle legacy Windows/POSIX absolute paths from another checkout by
+        # locating the `<book_id>` segment and re-anchoring safely under base.
+        parts = [p for p in raw.replace("\\", "/").split("/") if p]
+        if book_id in parts:
+            idx = len(parts) - 1 - parts[::-1].index(book_id)
+            suffix_parts = parts[idx + 1 :]
+            if suffix_parts and ".." not in suffix_parts:
+                return resolve_safe_path(base, Path(*suffix_parts))
+        raise
+
+
 def _write_text_artifact(
     book_dir: Path,
     relative_path: str,
@@ -51,7 +81,7 @@ def _write_text_artifact(
     target.write_bytes(encoded)
     return SavedArtifact(
         artifact_type=artifact_type,
-        storage_path=target,
+        storage_path=Path(relative_path),
         content_type=content_type,
         size_bytes=len(encoded),
         sha256=hashlib.sha256(encoded).hexdigest(),

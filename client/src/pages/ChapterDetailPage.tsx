@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { ChapterAudioPlayer } from '../components/books/ChapterAudioPlayer'
 import { Badge, Button, ButtonLink, Card, Icon } from '../components/ui'
 import { ORGO_CHAPTERS, SUBJECTS } from '../data/learningData'
 
@@ -20,6 +21,7 @@ export function ChapterDetailPage() {
 
   const [sessionStateByChapter, setSessionStateByChapter] = useState<Record<string, number>>({})
   const [quizAnswer, setQuizAnswer] = useState<'correct' | 'wrong' | null>(null)
+  const spokenContentRef = useRef<HTMLDivElement>(null)
 
   const activeSessionIdx = sessionStateByChapter[chapter.id] ?? defaultSessionIndex
   const activeSession = chapter.sessions[activeSessionIdx] ?? chapter.sessions[0]
@@ -148,17 +150,27 @@ export function ChapterDetailPage() {
                 Est. {activeSession.duration.replace('m', ' min')} read
               </span>
             </div>
-            <h2 id="session-content-heading" className="font-headline text-headline-md text-on-surface">
-              {activeSession.title}
-            </h2>
+            <div className="flex flex-wrap items-start justify-between gap-gutter-sm">
+              <h2 id="session-content-heading" className="font-headline text-headline-md text-on-surface">
+                {activeSession.title}
+              </h2>
+              <ChapterAudioPlayer
+                key={`${chapter.id}-${activeSessionIdx}`}
+                text={`${activeSession.intro} ${activeSession.detail}`}
+                highlightContainerRef={spokenContentRef}
+              />
+            </div>
           </header>
 
-          <div className="flex max-w-prose flex-col gap-gutter-md">
+          <div ref={spokenContentRef} className="flex max-w-prose flex-col gap-gutter-md">
             <p className="text-pretty font-body text-body-lg text-on-surface">
               {activeSession.intro}
             </p>
 
-            <div className="flex flex-col gap-gutter-sm rounded-lg border border-outline-variant bg-surface-container-low p-gutter-md">
+            <div
+              data-tts-ignore="true"
+              className="flex flex-col gap-gutter-sm rounded-lg border border-outline-variant bg-surface-container-low p-gutter-md"
+            >
               <h3 className="font-headline text-title-md text-on-surface">Key reaction takeaway</h3>
               <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
                 <div className="flex flex-col gap-gutter-xs">

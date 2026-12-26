@@ -120,6 +120,91 @@ export interface BookChunkSearchResult {
   similarity: number
 }
 
+export interface TutorMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface TutorRequest {
+  question: string
+  chapter_id?: string | null
+  history?: TutorMessage[]
+}
+
+export interface TutorSource {
+  chapter_id: string
+  chapter_number: number
+  chapter_title: string
+  page_number: number
+  excerpt: string
+  similarity: number | null
+}
+
+export interface TutorResponse {
+  answer: string
+  sources: TutorSource[]
+  retrieval_mode: 'chunks' | 'chapter_text'
+}
+
+export interface TutorMessageRecord {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  sources: TutorSource[]
+  retrieval_mode: 'chunks' | 'chapter_text' | null
+  created_at: string
+}
+
+export interface AssessmentQuestion {
+  id: string
+  question: string
+  options: string[]
+  correct_index: number
+  explanation: string
+  difficulty: 'intro' | 'intermediate' | 'advanced' | string
+  page_ref: number | null
+}
+
+export interface ChapterAssessmentRequest {
+  question_count?: number
+}
+
+export interface AssessmentAttempt {
+  id: string
+  assessment_id: string
+  score: number
+  total_questions: number
+  score_percent: number
+  answers: Record<string, number>
+  completed_at: string
+}
+
+export interface ChapterAssessmentResponse {
+  id: string
+  book_id: string
+  chapter_id: string
+  chapter_number: number
+  chapter_title: string
+  questions: AssessmentQuestion[]
+  created_at: string
+  latest_attempt: AssessmentAttempt | null
+}
+
+export interface CompletedAssessmentItem {
+  attempt_id: string
+  assessment_id: string
+  book_id: string
+  book_title: string
+  book_subject: string | null
+  chapter_id: string
+  chapter_number: number
+  chapter_title: string
+  score: number
+  total_questions: number
+  score_percent: number
+  completed_at: string
+}
+
 export const BOOK_STATUS_LABELS: Record<BookStatus, string> = {
   pending: 'Queued',
   extracting: 'Extracting PDF',

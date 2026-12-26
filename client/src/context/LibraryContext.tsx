@@ -1,57 +1,83 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import {
+  addBookToLibrary,
+  getMyLibrary,
+  removeBookFromLibrary,
+} from '../lib/libraryApi'
 import { LibraryContext } from './libraryContextDef'
 import { useAuth } from './useAuth'
 
-function getStorageKey(userId: string | undefined): string {
-  return `tutorstuf_my_learning_${userId ?? 'guest'}`
-}
-
-function readStoredIds(storageKey: string): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(storageKey)
-    if (!raw) return new Set()
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return new Set()
-    return new Set(parsed.filter((item): item is string => typeof item === 'string'))
-  } catch {
-    return new Set()
-  }
-}
-
-function writeStoredIds(storageKey: string, ids: Set<string>): void {
-  try {
-    window.localStorage.setItem(storageKey, JSON.stringify([...ids]))
-  } catch {
-    // Ignore storage quota or privacy-mode errors.
-  }
-}
-
 function ScopedLibraryProvider({
-  storageKey,
+  enabled,
   children,
 }: {
-  storageKey: string
+  enabled: boolean
   children: ReactNode
 }) {
-  const [selectedBookIds, setSelectedBookIds] = useState<Set<string>>(() =>
-    readStoredIds(storageKey),
-  )
+  const [selectedBookIds, setSelectedBookIds] = useState<Set<string>>(() => new Set())
+  const [isLoading, setIsLoading] = useState<boolean>(enabled)
+
+  useEffect(() => {
+    if (!enabled) return
+    const controller = new AbortController()
+    void getMyLibrary(controller.signal)
+      .then((bookIds) => {
+        setSelectedBookIds(new Set(bookIds))
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        setSelectedBookIds(new Set())
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoading(false)
+        }
+      })
+    return () => controller.abort()
+  }, [enabled])
+
+  const addBook = useCallback(async (bookId: string) => {
+    if (!enabled) return
+    setSelectedBookIds((prev) => {
+      const next = new Set(prev)
+      next.add(bookId)
+      return next
+    })
+    try {
+      const updated = await addBookToLibrary(bookId)
+      setSelectedBookIds(new Set(updated))
+    } catch {
+      const latest = await getMyLibrary().catch(() => null)
+      if (latest) setSelectedBookIds(new Set(latest))
+    }
+  }, [enabled])
+
+  const removeBook = useCallback(async (bookId: string) => {
+    if (!enabled) return
+    setSelectedBookIds((prev) => {
+      const next = new Set(prev)
+      next.delete(bookId)
+      return next
+    })
+    try {
+      const updated = await removeBookFromLibrary(bookId)
+      setSelectedBookIds(new Set(updated))
+    } catch {
+      const latest = await getMyLibrary().catch(() => null)
+      if (latest) setSelectedBookIds(new Set(latest))
+    }
+  }, [enabled])
 
   const toggleBook = useCallback(
     (bookId: string) => {
-      setSelectedBookIds((prev) => {
-        const next = new Set(prev)
-        if (next.has(bookId)) {
-          next.delete(bookId)
-        } else {
-          next.add(bookId)
-        }
-        writeStoredIds(storageKey, next)
-        return next
-      })
+      if (selectedBookIds.has(bookId)) {
+        void removeBook(bookId)
+      } else {
+        void addBook(bookId)
+      }
     },
-    [storageKey],
+    [selectedBookIds, addBook, removeBook],
   )
 
   const isInMyLearning = useCallback(
@@ -62,11 +88,14 @@ function ScopedLibraryProvider({
   const value = useMemo(
     () => ({
       selectedBookIds,
+      isLoading,
+      addBook,
+      removeBook,
       toggleBook,
       isInMyLearning,
       selectedCount: selectedBookIds.size,
     }),
-    [selectedBookIds, toggleBook, isInMyLearning],
+    [selectedBookIds, isLoading, addBook, removeBook, toggleBook, isInMyLearning],
   )
 
   return <LibraryContext value={value}>{children}</LibraryContext>
@@ -74,9 +103,8 @@ function ScopedLibraryProvider({
 
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth()
-  const storageKey = getStorageKey(user?.id)
   return (
-    <ScopedLibraryProvider key={storageKey} storageKey={storageKey}>
+    <ScopedLibraryProvider key={user?.id ?? 'guest'} enabled={Boolean(user)}>
       {children}
     </ScopedLibraryProvider>
   )

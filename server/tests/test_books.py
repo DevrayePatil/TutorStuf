@@ -228,6 +228,20 @@ class BooksApiTests(unittest.TestCase):
         search = learner.get(f"/api/books/{book_id}/search?q=carbon")
         self.assertEqual(search.status_code, 503)
 
+        # AI tutor requires OPENAI_API_KEY
+        tutor_no_key = learner.post(
+            f"/api/books/{book_id}/tutor",
+            json={"question": "Teach me chapter 1"},
+        )
+        self.assertEqual(tutor_no_key.status_code, 503)
+
+        # AI tutor returns 404 for unknown book
+        tutor_missing = learner.post(
+            "/api/books/does-not-exist/tutor",
+            json={"question": "Teach me chapter 1"},
+        )
+        self.assertEqual(tutor_missing.status_code, 404)
+
         # Admin can reprocess and delete
         reprocess = admin.post(f"/api/books/{book_id}/reprocess")
         self.assertEqual(reprocess.status_code, 202)

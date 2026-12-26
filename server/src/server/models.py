@@ -252,6 +252,10 @@ class Chapter(Base):
         back_populates="chapter",
         cascade="all, delete-orphan",
     )
+    assessments: Mapped[list["ChapterAssessment"]] = relationship(
+        back_populates="chapter",
+        cascade="all, delete-orphan",
+    )
 
 
 class Concept(Base):
@@ -362,3 +366,137 @@ class BookAsset(Base):
     )
 
     book: Mapped[Book] = relationship(back_populates="assets")
+
+
+class ChapterAssessment(Base):
+    __tablename__ = "chapter_assessments"
+    __table_args__ = (
+        Index("idx_chapter_assessments_book_chapter", "book_id", "chapter_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    book_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("books.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    chapter_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("chapters.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_by: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    question_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    questions_json: Mapped[list[Any]] = mapped_column(
+        JSON_TYPE, nullable=False, default=list
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+    chapter: Mapped[Chapter] = relationship(back_populates="assessments")
+    attempts: Mapped[list["ChapterAssessmentAttempt"]] = relationship(
+        back_populates="assessment",
+        cascade="all, delete-orphan",
+        order_by="desc(ChapterAssessmentAttempt.completed_at)",
+    )
+
+
+class ChapterAssessmentAttempt(Base):
+    __tablename__ = "chapter_assessment_attempts"
+    __table_args__ = (
+        Index(
+            "idx_assessment_attempts_user_completed",
+            "user_id",
+            desc("completed_at"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    assessment_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("chapter_assessments.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    answers_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON_TYPE, nullable=False, default=dict
+    )
+    score: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_questions: Mapped[int] = mapped_column(Integer, nullable=False)
+    score_percent: Mapped[int] = mapped_column(Integer, nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+    assessment: Mapped[ChapterAssessment] = relationship(back_populates="attempts")
+
+
+class UserLibraryBook(Base):
+    __tablename__ = "user_library_books"
+    __table_args__ = (
+        UniqueConstraint("user_id", "book_id", name="uq_user_library_user_book"),
+        Index("idx_user_library_user_added", "user_id", desc("added_at")),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    book_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("books.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class TutorChatMessage(Base):
+    __tablename__ = "tutor_messages"
+    __table_args__ = (
+        Index(
+            "idx_tutor_messages_scope",
+            "user_id",
+            "book_id",
+            "chapter_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    book_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("books.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    chapter_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("chapters.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    sources_json: Mapped[list[Any]] = mapped_column(
+        JSON_TYPE, nullable=False, default=list
+    )
+    retrieval_mode: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )

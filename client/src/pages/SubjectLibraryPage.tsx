@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { Badge, Button, ButtonLink, Card, Icon, Input } from '../components/ui'
+import { Badge, Button, ButtonLink, Card, Icon, Input, Skeleton } from '../components/ui'
 import { useLibrary } from '../context/useLibrary'
 import { ApiError } from '../lib/api'
 import { listBooks } from '../lib/booksApi'
@@ -102,12 +102,35 @@ export function SubjectLibraryPage() {
       ) : null}
 
       {isLoading ? (
-        <Card variant="tonal" padding="xl" as="div" className="flex items-center justify-center gap-gutter-sm">
-          <Icon name="progress_activity" className="animate-spin text-[22px] text-primary" />
-          <span className="font-body text-body-md text-on-surface-variant">
-            Loading your books...
-          </span>
-        </Card>
+        <ul
+          aria-busy="true"
+          aria-label="Loading your books"
+          className="grid grid-cols-1 gap-gutter-lg md:grid-cols-2"
+        >
+          {[0, 1].map((idx) => (
+            <li key={idx}>
+              <Card padding="lg" className="flex h-full flex-col justify-between gap-gutter-md">
+                <div className="flex flex-col gap-gutter-sm">
+                  <div className="flex items-center gap-gutter-sm">
+                    <Skeleton className="h-10 w-10 shrink-0 rounded-md" />
+                    <div className="flex flex-1 flex-col gap-gutter-xs">
+                      <Skeleton className="h-5 w-3/5" />
+                      <Skeleton className="h-3.5 w-2/5" />
+                    </div>
+                  </div>
+                  <div className="flex gap-gutter-md">
+                    <Skeleton className="h-3.5 w-16" />
+                    <Skeleton className="h-3.5 w-20" />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between border-t border-surface-container pt-gutter-sm">
+                  <Skeleton className="h-8 w-32 rounded-md" />
+                  <Skeleton className="h-8 w-20 rounded-md" />
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ul>
       ) : myBooks.length === 0 ? (
         <Card variant="tonal" padding="xl" as="div" className="flex flex-col items-center gap-gutter-sm text-center">
           <Icon name="bookmark_add" className="text-[32px] text-on-surface-variant" />

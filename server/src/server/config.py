@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     database_name: str = "teachstuf"
     data_dir: str = "data"
     upload_dir: str = "data/uploads"
+    tts_enabled: bool = True
+    tts_model_path: str = "data/models/kokoro/kokoro-v1.0.int8.onnx"
+    tts_voices_path: str = "data/models/kokoro/voices-v1.0.bin"
+    tts_cache_dir: str = "data/tts"
+    tts_default_voice: str = "af_heart"
+    tts_max_chars: int = 12000
     max_upload_size_bytes: int = 50 * 1024 * 1024
     pdf_parser: str = "pymupdf4llm"
     books_data_dir: str = "data/books"
@@ -36,7 +42,7 @@ class Settings(BaseSettings):
     docling_num_threads: int = 4
     docling_page_batch_size: int = 5
     enable_concept_extraction: bool = False
-    enable_embeddings: bool = False
+    enable_embeddings: bool = True
     openai_api_key: str = ""
     openai_chat_model: str = "gpt-4o-mini"
     openai_formatting_mode: str = "auto"
@@ -95,6 +101,18 @@ class Settings(BaseSettings):
     @property
     def resolved_books_data_dir(self) -> Path:
         return Path(self.books_data_dir)
+
+    @property
+    def resolved_tts_model_path(self) -> Path:
+        return Path(self.tts_model_path)
+
+    @property
+    def resolved_tts_voices_path(self) -> Path:
+        return Path(self.tts_voices_path)
+
+    @property
+    def resolved_tts_cache_dir(self) -> Path:
+        return Path(self.tts_cache_dir)
 
     def resolve_jwt_secret(self) -> str:
         if self.jwt_secret_key:

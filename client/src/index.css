@@ -197,6 +197,15 @@
   animation: progress-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
+::highlight(tts-active-chunk) {
+  background-color: color-mix(in srgb, var(--color-secondary-container) 35%, transparent);
+}
+
+::highlight(tts-active-word) {
+  background-color: var(--color-secondary-container);
+  color: var(--color-on-secondary-container);
+}
+
 @layer base {
   body {
     background-color: var(--color-surface);

@@ -3,7 +3,7 @@ import type { ChangeEvent, DragEvent, FormEvent } from 'react'
 import { Link } from 'react-router'
 import { IngestionProgressCard } from '../components/books/IngestionProgressCard'
 import { Badge, Button, Card, Field, Icon, Input, ProgressBar } from '../components/ui'
-import { ApiError } from '../lib/api'
+import { ApiError, apiRequest } from '../lib/api'
 import { getBookDetail, reprocessBook, uploadBookWithProgress } from '../lib/booksApi'
 import { isTerminalBookStatus } from '../types/books'
 import type { BookDetail } from '../types/books'
@@ -13,15 +13,15 @@ import {
   isPdfBrowserFile,
 } from '../types/files'
 
-function validatePdfSelection(file: File): string | null {
+function validatePdfSelection(file: File, maxBytes: number): string | null {
   if (!isPdfBrowserFile(file)) {
     return 'Please select a valid PDF file (.pdf). Other document formats are not accepted on this page.'
   }
   if (file.size === 0) {
     return 'The selected PDF file is empty. Please choose a different file.'
   }
-  if (file.size > MAX_PDF_UPLOAD_BYTES) {
-    return `This file is ${formatFileSize(file.size)}, which exceeds the ${formatFileSize(MAX_PDF_UPLOAD_BYTES)} upload limit.`
+  if (file.size > maxBytes) {
+    return `This file is ${formatFileSize(file.size)}, which exceeds the ${formatFileSize(maxBytes)} upload limit.`
   }
   return null
 }
@@ -38,6 +38,24 @@ export function UploadBookPage() {
   const [selectionError, setSelectionError] = useState<string | null>(null)
 
   const [isUploading, setIsUploading] = useState(false)
+  const [maxUploadBytes, setMaxUploadBytes] = useState(MAX_PDF_UPLOAD_BYTES)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void apiRequest<{ max_upload_size_bytes: number }>('/api/config', {
+      method: 'GET',
+      signal: controller.signal,
+    })
+      .then((cfg) => {
+        if (cfg.max_upload_size_bytes > 0) {
+          setMaxUploadBytes(cfg.max_upload_size_bytes)
+        }
+      })
+      .catch(() => {
+        // Keep fallback default if config endpoint is unavailable.
+      })
+    return () => controller.abort()
+  }, [])
   const [uploadProgress, setUploadProgress] = useState(0)
   const [uploadError, setUploadError] = useState<string | null>(null)
 
@@ -78,7 +96,7 @@ export function UploadBookPage() {
     if (!file || isUploading) return
     setUploadError(null)
 
-    const error = validatePdfSelection(file)
+    const error = validatePdfSelection(file, maxUploadBytes)
     if (error) {
       setSelectedFile(null)
       setSelectionError(error)
@@ -90,9 +108,6 @@ export function UploadBookPage() {
 
     setSelectionError(null)
     setSelectedFile(file)
-    if (!title.trim()) {
-      setTitle(file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '))
-    }
   }
 
   function handleInputChange(event: ChangeEvent<HTMLInputElement>) {
@@ -138,7 +153,7 @@ export function UploadBookPage() {
     event.preventDefault()
     if (!selectedFile || isUploading) return
 
-    const validationError = validatePdfSelection(selectedFile)
+    const validationError = validatePdfSelection(selectedFile, maxUploadBytes)
     if (validationError) {
       setSelectionError(validationError)
       return
@@ -278,7 +293,7 @@ export function UploadBookPage() {
                 <p id="pdf-upload-hint" className="font-body text-body-md text-on-surface-variant">
                   Accepts <span className="font-semibold text-on-surface">.pdf</span> files up to{' '}
                   <span className="font-metric tabular-nums text-on-surface">
-                    {formatFileSize(MAX_PDF_UPLOAD_BYTES)}
+                    {formatFileSize(maxUploadBytes)}
                   </span>
                 </p>
               </div>
@@ -322,13 +337,13 @@ export function UploadBookPage() {
 
             {/* Optional Metadata */}
             <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-3">
-              <Field id="book-title" label="Book title">
+              <Field id="book-title" label="Book title (optional)">
                 <Input
                   id="book-title"
                   disabled={isUploading}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Organic Chemistry II"
+                  placeholder="Auto-detected from PDF if left blank"
                 />
               </Field>
               <Field id="book-author" label="Author (optional)">

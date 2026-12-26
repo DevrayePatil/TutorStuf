@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
+import type { ComponentProps, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 import { Icon } from './Icon'
 
 const CONTROL_BASE =
@@ -26,7 +26,7 @@ export function Field({ id, label, trailing, children }: FieldProps) {
   )
 }
 
-export function Input({ className = '', ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className = '', ...props }: ComponentProps<'input'>) {
   return <input className={`${CONTROL_BASE} ${className}`.trim()} {...props} />
 }
 

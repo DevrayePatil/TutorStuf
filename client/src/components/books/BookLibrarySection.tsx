@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Badge, Button, Card, Icon, Tabs } from '../ui'
+import { Badge, Button, Card, Icon, Skeleton, Tabs } from '../ui'
 import type { TabOption } from '../ui'
 import { getFileContentUrl } from '../../lib/filesApi'
 import {
@@ -160,12 +160,29 @@ export function BookLibrarySection({
         ) : null}
 
         {isLoading ? (
-          <Card variant="tonal" padding="xl" as="div" className="flex items-center justify-center gap-gutter-sm">
-            <Icon name="progress_activity" className="animate-spin text-[22px] text-primary" />
-            <span className="font-body text-body-md text-on-surface-variant">
-              Loading library books...
-            </span>
-          </Card>
+          <ul
+            aria-busy="true"
+            aria-label="Loading library books"
+            className="grid grid-cols-1 gap-gutter-md md:grid-cols-2"
+          >
+            {[0, 1, 2, 3].map((idx) => (
+              <li key={idx}>
+                <Card padding="lg" className="flex h-full flex-col justify-between gap-gutter-md">
+                  <div className="flex items-start gap-gutter-md">
+                    <Skeleton className="h-11 w-11 shrink-0 rounded-md" />
+                    <div className="flex flex-1 flex-col gap-gutter-xs">
+                      <Skeleton className="h-5 w-3/4" />
+                      <Skeleton className="h-3.5 w-1/2" />
+                    </div>
+                  </div>
+                  <div className="flex gap-gutter-xs border-t border-surface-container pt-gutter-sm">
+                    <Skeleton className="h-8 w-24 rounded-md" />
+                    <Skeleton className="h-8 w-28 rounded-md" />
+                  </div>
+                </Card>
+              </li>
+            ))}
+          </ul>
         ) : visibleFiles.length === 0 ? (
           <Card
             variant="tonal"

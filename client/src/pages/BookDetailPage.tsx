@@ -1,31 +1,39 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { BookTutorModal } from '../components/books/BookTutorModal'
+import { ChapterAssessmentModal } from '../components/books/ChapterAssessmentModal'
 import { ChapterPageReader } from '../components/books/ChapterPageReader'
 import { IngestionProgressCard } from '../components/books/IngestionProgressCard'
 import { MarkdownView } from '../components/books/MarkdownView'
-import { Badge, Button, Card, Icon, Input, Tabs } from '../components/ui'
+import { Badge, Button, Card, Icon, Input, Skeleton, Tabs } from '../components/ui'
 import type { TabOption } from '../components/ui'
 import { useAuth } from '../context/useAuth'
 import { ApiError } from '../lib/api'
 import {
   deleteBook,
+  generateChapterAssessment,
   getBookArtifactUrl,
   getBookDetail,
   getChapterDetail,
+  getSavedChapterAssessment,
   listBookArtifacts,
   listBookAssets,
   reprocessBook,
   searchBookChunks,
+  submitChapterAssessmentAttempt,
   triggerBookFormatting,
 } from '../lib/booksApi'
+import { extractChapterSections } from '../lib/chapterSections'
 import { getFileContentUrl } from '../lib/filesApi'
 import { isTerminalBookStatus } from '../types/books'
 import type {
+  AssessmentAttempt,
   BookArtifact,
   BookAsset,
   BookChunkSearchResult,
   BookDetail,
+  ChapterAssessmentResponse,
   ChapterDetail,
 } from '../types/books'
 import { formatFileSize } from '../types/files'
@@ -44,6 +52,14 @@ export function BookDetailPage() {
   const [isReprocessing, setIsReprocessing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
+  const [tutorOpen, setTutorOpen] = useState(false)
+  const [assessmentOpen, setAssessmentOpen] = useState(false)
+  const [assessmentsByChapter, setAssessmentsByChapter] = useState<
+    Record<string, ChapterAssessmentResponse | null>
+  >({})
+  const [isGeneratingAssessment, setIsGeneratingAssessment] = useState(false)
+  const [assessmentError, setAssessmentError] = useState<string | null>(null)
+  const [readerPageByKey, setReaderPageByKey] = useState<Record<string, number>>({})
 
   const [selectedChapterId, setSelectedChapterId] = useState<string | null>(null)
   const [chapterFilter, setChapterFilter] = useState('')
@@ -170,6 +186,22 @@ export function BookDetailPage() {
     return () => controller.abort()
   }, [bookId, activeChapterId, chapterDetails, chapterErrors])
 
+  // Load any previously saved assessment for the active chapter.
+  useEffect(() => {
+    if (!bookId || !activeChapterId || activeChapterId in assessmentsByChapter) {
+      return
+    }
+    const controller = new AbortController()
+    void getSavedChapterAssessment(bookId, activeChapterId, controller.signal)
+      .then((saved) => {
+        setAssessmentsByChapter((prev) => ({ ...prev, [activeChapterId]: saved }))
+      })
+      .catch(() => {
+        // Non-fatal lookup; learner can still generate a new assessment.
+      })
+    return () => controller.abort()
+  }, [bookId, activeChapterId, assessmentsByChapter])
+
   function handleSelectChapter(chapterId: string) {
     setSelectedChapterId(chapterId)
     setMobileChaptersOpen(false)
@@ -223,6 +255,48 @@ export function BookDetailPage() {
     }
   }
 
+  async function handleGenerateAssessment(chapterId: string, questionCount = 6) {
+    if (!bookId || isGeneratingAssessment) return
+    setAssessmentOpen(true)
+    setAssessmentError(null)
+    setIsGeneratingAssessment(true)
+    try {
+      const result = await generateChapterAssessment(bookId, chapterId, {
+        question_count: questionCount,
+      })
+      setAssessmentsByChapter((prev) => ({ ...prev, [chapterId]: result }))
+    } catch (err) {
+      setAssessmentError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not generate an assessment for this chapter.',
+      )
+    } finally {
+      setIsGeneratingAssessment(false)
+    }
+  }
+
+  async function handleSubmitAssessmentAttempt(
+    assessment: ChapterAssessmentResponse,
+    answers: Record<string, number>,
+  ): Promise<AssessmentAttempt> {
+    const attempt = await submitChapterAssessmentAttempt(
+      assessment.book_id,
+      assessment.chapter_id,
+      assessment.id,
+      answers,
+    )
+    setAssessmentsByChapter((prev) => {
+      const current = prev[assessment.chapter_id]
+      if (!current || current.id !== assessment.id) return prev
+      return {
+        ...prev,
+        [assessment.chapter_id]: { ...current, latest_attempt: attempt },
+      }
+    })
+    return attempt
+  }
+
   function openPdfAtPage(pageNumber: number) {
     setPdfPage(pageNumber)
     setShowPdf(true)
@@ -257,12 +331,48 @@ export function BookDetailPage() {
 
   if (isLoading) {
     return (
-      <Card variant="tonal" padding="xl" as="div" className="flex items-center justify-center gap-gutter-sm">
-        <Icon name="progress_activity" className="animate-spin text-[22px] text-primary" />
-        <span className="font-body text-body-md text-on-surface-variant">
-          Loading book details...
-        </span>
-      </Card>
+      <div aria-busy="true" aria-label="Loading book details" className="flex flex-col gap-gutter-xl">
+        <div className="flex flex-col justify-between gap-gutter-md border-b border-outline-variant pb-gutter-lg sm:flex-row sm:items-end">
+          <div className="flex flex-1 flex-col gap-gutter-xs">
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-8 w-64" />
+            <Skeleton className="h-4 w-44" />
+          </div>
+          <Skeleton className="h-10 w-36 rounded-md" />
+        </div>
+        <div className="grid grid-cols-1 items-start gap-gutter-lg lg:grid-cols-12">
+          <Card padding="md" className="flex flex-col gap-gutter-sm lg:col-span-3">
+            <Skeleton className="h-5 w-24" />
+            {[0, 1, 2, 3, 4, 5].map((idx) => (
+              <Skeleton key={idx} className="h-10 w-full rounded-md" />
+            ))}
+          </Card>
+          <Card padding="lg" className="flex flex-col gap-gutter-md lg:col-span-6">
+            <Skeleton className="h-7 w-3/4" />
+            <Skeleton className="h-9 w-full rounded-md" />
+            <div className="flex flex-col gap-gutter-sm pt-gutter-sm">
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-11/12" />
+              <Skeleton className="h-4 w-5/6" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-3/4" />
+              <Skeleton className="h-4 w-4/5" />
+            </div>
+          </Card>
+          <div className="flex flex-col gap-gutter-md lg:col-span-3">
+            <Card padding="md" className="flex flex-col gap-gutter-sm">
+              <Skeleton className="h-5 w-32" />
+              {[0, 1, 2, 3].map((idx) => (
+                <Skeleton key={idx} className="h-8 w-full rounded-md" />
+              ))}
+            </Card>
+            <Card variant="tonal" padding="md" className="flex flex-col gap-gutter-md">
+              <Skeleton className="h-5 w-36" />
+              <Skeleton className="h-10 w-full rounded-md" />
+            </Card>
+          </div>
+        </div>
+      </div>
     )
   }
 
@@ -304,52 +414,65 @@ export function BookDetailPage() {
           </p>
         </div>
 
-        {isAdmin ? (
-          <div className="flex flex-wrap items-center gap-gutter-sm">
+        <div className="flex flex-wrap items-center gap-gutter-sm">
+          {book.chapters.length > 0 ? (
             <Button
-              variant={showPdf ? 'soft' : 'secondary'}
+              variant="primary"
               size="md"
-              onClick={() => setShowPdf((prev) => !prev)}
+              onClick={() => setTutorOpen(true)}
             >
-              <Icon name="picture_as_pdf" className="text-[18px]" />
-              <span>{showPdf ? 'Hide PDF' : 'Preview PDF'}</span>
+              <Icon name="auto_awesome" className="text-[18px]" />
+              <span>Ask AI Tutor</span>
             </Button>
-            <a
-              href={getFileContentUrl(book.file_id, false)}
-              download={book.original_filename}
-              className="inline-flex items-center gap-gutter-xs rounded-md border border-outline-variant bg-surface-container-lowest px-gutter-md py-gutter-sm font-body text-label-lg font-semibold text-on-surface transition-colors duration-[120ms] hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <Icon name="download" className="text-[18px]" />
-              <span>Download</span>
-            </a>
-            {confirmDelete ? (
-              <div className="flex items-center gap-gutter-xs">
-                <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
-                  Cancel
-                </Button>
-                <button
-                  type="button"
-                  disabled={isDeleting}
-                  onClick={() => void handleDelete()}
-                  className="inline-flex cursor-pointer items-center gap-gutter-xs rounded-md bg-error px-gutter-md py-gutter-sm font-body text-label-lg font-semibold text-on-error hover:opacity-90 disabled:opacity-60"
+          ) : null}
+
+          {isAdmin ? (
+            <>
+              <Button
+                variant={showPdf ? 'soft' : 'secondary'}
+                size="md"
+                onClick={() => setShowPdf((prev) => !prev)}
+              >
+                <Icon name="picture_as_pdf" className="text-[18px]" />
+                <span>{showPdf ? 'Hide PDF' : 'Preview PDF'}</span>
+              </Button>
+              <a
+                href={getFileContentUrl(book.file_id, false)}
+                download={book.original_filename}
+                className="inline-flex items-center gap-gutter-xs rounded-md border border-outline-variant bg-surface-container-lowest px-gutter-md py-gutter-sm font-body text-label-lg font-semibold text-on-surface transition-colors duration-[120ms] hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <Icon name="download" className="text-[18px]" />
+                <span>Download</span>
+              </a>
+              {confirmDelete ? (
+                <div className="flex items-center gap-gutter-xs">
+                  <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
+                    Cancel
+                  </Button>
+                  <button
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={() => void handleDelete()}
+                    className="inline-flex cursor-pointer items-center gap-gutter-xs rounded-md bg-error px-gutter-md py-gutter-sm font-body text-label-lg font-semibold text-on-error hover:opacity-90 disabled:opacity-60"
+                  >
+                    <Icon name="delete" className="text-[18px]" />
+                    <span>{isDeleting ? 'Deleting...' : 'Confirm delete'}</span>
+                  </button>
+                </div>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="md"
+                  onClick={() => setConfirmDelete(true)}
+                  className="text-on-surface-variant hover:text-error"
                 >
                   <Icon name="delete" className="text-[18px]" />
-                  <span>{isDeleting ? 'Deleting...' : 'Confirm delete'}</span>
-                </button>
-              </div>
-            ) : (
-              <Button
-                variant="ghost"
-                size="md"
-                onClick={() => setConfirmDelete(true)}
-                className="text-on-surface-variant hover:text-error"
-              >
-                <Icon name="delete" className="text-[18px]" />
-                <span>Delete</span>
-              </Button>
-            )}
-          </div>
-        ) : null}
+                  <span>Delete</span>
+                </Button>
+              )}
+            </>
+          ) : null}
+        </div>
       </header>
 
       {error ? (
@@ -623,6 +746,34 @@ export function BookDetailPage() {
           const chapterError = activeChapter ? chapterErrors[activeChapter.id] : undefined
           const isLoadingActive = Boolean(activeChapter && !detail && !chapterError)
 
+          const defaultContentTab: 'ai' | 'parser' = detail?.formatted_markdown
+            ? 'ai'
+            : 'parser'
+          const storedTab = activeChapter ? chapterTab[activeChapter.id] : undefined
+          const activeTab: 'ai' | 'parser' | 'raw' | 'concepts' = isAdmin
+            ? (storedTab ?? defaultContentTab)
+            : storedTab === 'concepts' && detail && detail.concepts.length > 0
+              ? 'concepts'
+              : defaultContentTab
+          const readerKey = activeChapter ? `${activeChapter.id}-${activeTab}` : ''
+          const activeReaderPageIndex = readerPageByKey[readerKey] ?? 0
+          const activeMarkdownText = detail
+            ? (detail.formatted_markdown || detail.parser_markdown || detail.content || '')
+            : ''
+          const activeSectionText =
+            activeTab === 'ai'
+              ? (detail?.formatted_markdown ?? '')
+              : activeTab === 'raw'
+                ? (detail?.raw_content || detail?.content || '')
+                : (detail?.parser_markdown || detail?.content || activeMarkdownText)
+          const chapterSections =
+            activeChapter && detail
+              ? extractChapterSections(activeSectionText, activeChapter.start_page)
+              : []
+          const activeAssessment = activeChapter
+            ? (assessmentsByChapter[activeChapter.id] ?? null)
+            : null
+
           return (
             <div className="grid grid-cols-1 items-start gap-gutter-lg lg:grid-cols-12">
               {/* Left Chapters Sidebar */}
@@ -630,7 +781,7 @@ export function BookDetailPage() {
                 as="aside"
                 padding="none"
                 aria-label="Chapters navigation"
-                className={`overflow-hidden lg:sticky lg:top-20 lg:col-span-4 lg:block xl:col-span-3 ${
+                className={`overflow-hidden lg:sticky lg:top-20 lg:col-span-3 lg:block ${
                   mobileChaptersOpen ? 'block' : 'hidden'
                 }`}
               >
@@ -710,8 +861,8 @@ export function BookDetailPage() {
                 </nav>
               </Card>
 
-              {/* Right Active Chapter Reading Pane */}
-              <div className="min-w-0 lg:col-span-8 xl:col-span-9">
+              {/* Middle Active Chapter Reading Pane */}
+              <div className="min-w-0 lg:col-span-6">
                 {activeChapter ? (
                   <div className="flex flex-col gap-gutter-md">
                     <header className="flex flex-col gap-gutter-sm">
@@ -761,12 +912,18 @@ export function BookDetailPage() {
                     </header>
 
                     {isLoadingActive ? (
-                      <div className="flex items-center justify-center gap-gutter-sm py-gutter-xl font-body text-body-md text-on-surface-variant">
-                        <Icon
-                          name="progress_activity"
-                          className="animate-spin text-[20px] text-primary"
-                        />
-                        <span>Loading chapter...</span>
+                      <div
+                        aria-busy="true"
+                        aria-label="Loading chapter"
+                        className="flex flex-col gap-gutter-md rounded-lg border border-outline-variant bg-surface-container-lowest p-gutter-lg"
+                      >
+                        <Skeleton className="h-8 w-full rounded-md" />
+                        <Skeleton className="h-5 w-2/3" />
+                        <Skeleton className="h-4 w-full" />
+                        <Skeleton className="h-4 w-11/12" />
+                        <Skeleton className="h-4 w-4/5" />
+                        <Skeleton className="h-4 w-full" />
+                        <Skeleton className="h-4 w-3/5" />
                       </div>
                     ) : !detail ? (
                       <p className="py-gutter-lg font-body text-body-md text-on-surface-variant">
@@ -775,16 +932,6 @@ export function BookDetailPage() {
                     ) : (
                       <div className="flex flex-col gap-gutter-md">
                         {(() => {
-                          const defaultContentTab: 'ai' | 'parser' = detail.formatted_markdown
-                            ? 'ai'
-                            : 'parser'
-                          const storedTab = chapterTab[activeChapter.id]
-                          const activeTab: 'ai' | 'parser' | 'raw' | 'concepts' = isAdmin
-                            ? (storedTab ?? defaultContentTab)
-                            : storedTab === 'concepts' && detail.concepts.length > 0
-                              ? 'concepts'
-                              : defaultContentTab
-
                           const tabOptions: TabOption<'ai' | 'parser' | 'raw' | 'concepts'>[] =
                             isAdmin
                               ? [
@@ -889,6 +1036,13 @@ export function BookDetailPage() {
                                   isMarkdown={isMarkdownTab}
                                   allowSourceToggle={isAdmin}
                                   onOpenPdfAtPage={isAdmin ? openPdfAtPage : undefined}
+                                  activePageIndex={activeReaderPageIndex}
+                                  onPageIndexChange={(nextIdx) =>
+                                    setReaderPageByKey((prev) => ({
+                                      ...prev,
+                                      [readerKey]: nextIdx,
+                                    }))
+                                  }
                                 />
                               </div>
                             )
@@ -954,6 +1108,218 @@ export function BookDetailPage() {
                   </div>
                 ) : null}
               </div>
+
+              {/* Right Sidebar: Chapter Sections & Assessment */}
+              {activeChapter ? (
+                <aside
+                  aria-label="Chapter sections and assessment"
+                  className="flex flex-col gap-gutter-md lg:sticky lg:top-20 lg:col-span-3"
+                >
+                  <Card as="div" padding="md" className="flex flex-col gap-gutter-md">
+                    <div className="flex items-center justify-between gap-gutter-sm px-gutter-xs">
+                      <h3 className="font-headline text-title-md text-on-surface">
+                        Chapter sections
+                      </h3>
+                      <span className="font-metric text-label-sm tabular-nums text-on-surface-variant">
+                        {chapterSections.length > 0
+                          ? chapterSections.length
+                          : detail?.concepts.length ?? 0}
+                      </span>
+                    </div>
+
+                    {isLoadingActive ? (
+                      <div aria-busy="true" aria-label="Loading sections" className="flex flex-col gap-gutter-xs px-gutter-xs">
+                        {[0, 1, 2, 3].map((idx) => (
+                          <Skeleton key={idx} className="h-8 w-full rounded-md" />
+                        ))}
+                      </div>
+                    ) : chapterSections.length > 0 ? (
+                      <nav
+                        aria-label="Sections in this chapter"
+                        className="flex max-h-[24rem] flex-col gap-gutter-xs overflow-y-auto"
+                      >
+                        {chapterSections.map((section) => {
+                          const isCurrentSection =
+                            activeTab !== 'concepts' && section.pageIndex === activeReaderPageIndex
+                          return (
+                            <button
+                              key={section.id}
+                              type="button"
+                              aria-current={isCurrentSection ? 'true' : undefined}
+                              onClick={() => {
+                                if (activeTab === 'concepts') {
+                                  setChapterTab((prev) => ({
+                                    ...prev,
+                                    [activeChapter.id]: defaultContentTab,
+                                  }))
+                                }
+                                setReaderPageByKey((prev) => ({
+                                  ...prev,
+                                  [`${activeChapter.id}-${activeTab === 'concepts' ? defaultContentTab : activeTab}`]:
+                                    section.pageIndex,
+                                }))
+                              }}
+                              className={`flex w-full cursor-pointer items-start justify-between gap-gutter-xs rounded-lg px-gutter-sm py-gutter-sm text-left transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                isCurrentSection
+                                  ? 'bg-surface-variant font-semibold text-primary'
+                                  : 'text-on-surface hover:bg-surface-container-low'
+                              }`}
+                            >
+                              <div className="flex min-w-0 items-start gap-gutter-xs">
+                                <Icon
+                                  name={isCurrentSection ? 'menu_book' : 'article'}
+                                  className={`mt-0.5 text-[15px] ${
+                                    isCurrentSection ? 'text-primary' : 'text-outline'
+                                  }`}
+                                />
+                                <span
+                                  className={`line-clamp-2 font-body text-body-md leading-snug ${
+                                    section.level === 3 ? 'pl-gutter-xs' : ''
+                                  }`}
+                                >
+                                  {section.title}
+                                </span>
+                              </div>
+                              <span
+                                className={`shrink-0 font-metric text-label-sm tabular-nums ${
+                                  isCurrentSection ? 'text-primary' : 'text-on-surface-variant'
+                                }`}
+                              >
+                                p. {section.pageNumber}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </nav>
+                    ) : detail && detail.concepts.length > 0 ? (
+                      <div className="flex flex-col gap-gutter-xs">
+                        {detail.concepts.slice(0, 12).map((concept) => (
+                          <button
+                            key={concept.id}
+                            type="button"
+                            onClick={() =>
+                              setChapterTab((prev) => ({
+                                ...prev,
+                                [activeChapter.id]: 'concepts',
+                              }))
+                            }
+                            className="flex w-full cursor-pointer items-center justify-between gap-gutter-xs rounded-lg px-gutter-sm py-gutter-sm text-left text-on-surface transition-colors duration-[120ms] hover:bg-surface-container-low"
+                          >
+                            <span className="truncate font-body text-body-md">
+                              {concept.order_index}. {concept.title}
+                            </span>
+                            {concept.page_ref ? (
+                              <span className="shrink-0 font-metric text-label-sm tabular-nums text-on-surface-variant">
+                                p. {concept.page_ref}
+                              </span>
+                            ) : null}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="px-gutter-xs font-body text-body-md text-on-surface-variant">
+                        No section headings were detected in this chapter.
+                      </p>
+                    )}
+                  </Card>
+
+                  <Card
+                    variant="tonal"
+                    padding="md"
+                    as="div"
+                    className="flex flex-col gap-gutter-md"
+                  >
+                    <div className="flex items-start justify-between gap-gutter-sm">
+                      <div className="flex flex-col gap-gutter-xs">
+                        <h3 className="font-headline text-title-md text-on-surface">
+                          Chapter assessment
+                        </h3>
+                        <p className="font-body text-body-md tabular-nums text-on-surface-variant">
+                          {activeAssessment?.latest_attempt
+                            ? `Completed · ${activeAssessment.latest_attempt.score_percent}% (${activeAssessment.latest_attempt.score}/${activeAssessment.latest_attempt.total_questions})`
+                            : activeAssessment
+                              ? `${activeAssessment.questions.length} questions saved`
+                              : `pp. ${activeChapter.start_page}–${activeChapter.end_page} · AI-generated`}
+                        </p>
+                      </div>
+                      <Icon name="fact_check" className="text-[20px] text-primary" />
+                    </div>
+
+                    {activeAssessment ? (
+                      <div className="flex flex-col gap-gutter-xs">
+                        <Button
+                          variant="primary"
+                          fullWidth
+                          onClick={() => setAssessmentOpen(true)}
+                        >
+                          <span>Open assessment</span>
+                          <Icon name="arrow_forward" className="text-[18px]" />
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          fullWidth
+                          disabled={isGeneratingAssessment || !detail}
+                          onClick={() => void handleGenerateAssessment(activeChapter.id)}
+                        >
+                          <Icon
+                            name={isGeneratingAssessment ? 'progress_activity' : 'refresh'}
+                            className={`text-[16px] ${
+                              isGeneratingAssessment ? 'animate-spin' : ''
+                            }`}
+                          />
+                          <span>
+                            {isGeneratingAssessment ? 'Generating...' : 'Regenerate assessment'}
+                          </span>
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        variant="primary"
+                        fullWidth
+                        disabled={isGeneratingAssessment || !detail}
+                        onClick={() => void handleGenerateAssessment(activeChapter.id)}
+                      >
+                        <Icon
+                          name={isGeneratingAssessment ? 'progress_activity' : 'auto_awesome'}
+                          className={`text-[18px] ${
+                            isGeneratingAssessment ? 'animate-spin' : ''
+                          }`}
+                        />
+                        <span>
+                          {isGeneratingAssessment ? 'Generating...' : 'Generate assessment'}
+                        </span>
+                      </Button>
+                    )}
+                  </Card>
+                </aside>
+              ) : null}
+
+              <BookTutorModal
+                key={`${book.id}-${activeChapter?.id ?? 'all'}`}
+                open={tutorOpen}
+                onClose={() => setTutorOpen(false)}
+                bookId={book.id}
+                bookTitle={book.title}
+                activeChapter={activeChapter}
+                onOpenPdfAtPage={isAdmin ? openPdfAtPage : undefined}
+              />
+
+              <ChapterAssessmentModal
+                key={`assessment-${activeAssessment?.id ?? activeChapter?.id ?? 'none'}`}
+                open={assessmentOpen}
+                onClose={() => setAssessmentOpen(false)}
+                assessment={activeAssessment}
+                isGenerating={isGeneratingAssessment}
+                error={assessmentError}
+                onRegenerate={(count) => {
+                  if (activeChapter) {
+                    void handleGenerateAssessment(activeChapter.id, count)
+                  }
+                }}
+                onSubmitAttempt={handleSubmitAssessmentAttempt}
+                onOpenPdfAtPage={isAdmin ? openPdfAtPage : undefined}
+              />
             </div>
           )
         })()}

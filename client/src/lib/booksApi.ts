@@ -1,10 +1,17 @@
 import type {
+  AssessmentAttempt,
   BookArtifact,
   BookAsset,
   BookChunkSearchResult,
   BookDetail,
   BookSummary,
+  ChapterAssessmentRequest,
+  ChapterAssessmentResponse,
   ChapterDetail,
+  CompletedAssessmentItem,
+  TutorMessageRecord,
+  TutorRequest,
+  TutorResponse,
 } from '../types/books'
 import { ApiError, apiRequest, extractErrorMessage, tryRefreshSession } from './api'
 
@@ -184,5 +191,110 @@ export async function searchBookChunks(
   return apiRequest<BookChunkSearchResult[]>(
     `/api/books/${encodeURIComponent(bookId)}/search?${params.toString()}`,
     { method: 'GET', signal: options.signal },
+  )
+}
+
+export async function listTutorMessages(
+  bookId: string,
+  chapterId?: string | null,
+  signal?: AbortSignal,
+): Promise<TutorMessageRecord[]> {
+  const params = new URLSearchParams()
+  if (chapterId) params.set('chapter_id', chapterId)
+  const suffix = params.toString() ? `?${params.toString()}` : ''
+  return apiRequest<TutorMessageRecord[]>(
+    `/api/books/${encodeURIComponent(bookId)}/tutor/messages${suffix}`,
+    { method: 'GET', signal },
+  )
+}
+
+export async function clearTutorMessages(
+  bookId: string,
+  chapterId?: string | null,
+): Promise<void> {
+  const params = new URLSearchParams()
+  if (chapterId) params.set('chapter_id', chapterId)
+  const suffix = params.toString() ? `?${params.toString()}` : ''
+  return apiRequest<void>(
+    `/api/books/${encodeURIComponent(bookId)}/tutor/messages${suffix}`,
+    { method: 'DELETE' },
+  )
+}
+
+export async function askBookTutor(
+  bookId: string,
+  payload: TutorRequest,
+  signal?: AbortSignal,
+): Promise<TutorResponse> {
+  return apiRequest<TutorResponse>(
+    `/api/books/${encodeURIComponent(bookId)}/tutor`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+    },
+    { timeoutMs: 60_000 },
+  )
+}
+
+export async function getSavedChapterAssessment(
+  bookId: string,
+  chapterId: string,
+  signal?: AbortSignal,
+): Promise<ChapterAssessmentResponse | null> {
+  return apiRequest<ChapterAssessmentResponse | null>(
+    `/api/books/${encodeURIComponent(bookId)}/chapters/${encodeURIComponent(chapterId)}/assessment`,
+    { method: 'GET', signal },
+  )
+}
+
+export async function generateChapterAssessment(
+  bookId: string,
+  chapterId: string,
+  payload: ChapterAssessmentRequest = { question_count: 6 },
+  signal?: AbortSignal,
+): Promise<ChapterAssessmentResponse> {
+  return apiRequest<ChapterAssessmentResponse>(
+    `/api/books/${encodeURIComponent(bookId)}/chapters/${encodeURIComponent(chapterId)}/assessment`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+    },
+    { timeoutMs: 60_000 },
+  )
+}
+
+export async function submitChapterAssessmentAttempt(
+  bookId: string,
+  chapterId: string,
+  assessmentId: string,
+  answers: Record<string, number>,
+): Promise<AssessmentAttempt> {
+  return apiRequest<AssessmentAttempt>(
+    `/api/books/${encodeURIComponent(bookId)}/chapters/${encodeURIComponent(chapterId)}/assessment/${encodeURIComponent(assessmentId)}/attempts`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ answers }),
+    },
+  )
+}
+
+export async function listCompletedAssessments(
+  signal?: AbortSignal,
+): Promise<CompletedAssessmentItem[]> {
+  return apiRequest<CompletedAssessmentItem[]>('/api/assessments/completed', {
+    method: 'GET',
+    signal,
+  })
+}
+
+export async function getAssessmentById(
+  assessmentId: string,
+  signal?: AbortSignal,
+): Promise<ChapterAssessmentResponse> {
+  return apiRequest<ChapterAssessmentResponse>(
+    `/api/assessments/${encodeURIComponent(assessmentId)}`,
+    { method: 'GET', signal },
   )
 }

@@ -6,6 +6,7 @@ import { AppShell } from './components/layout/AppShell'
 import { AuthLayout } from './components/layout/AuthLayout'
 import { AuthProvider } from './context/AuthContext'
 import { LibraryProvider } from './context/LibraryContext'
+import { AssessmentsPage } from './pages/AssessmentsPage'
 import { BookDetailPage } from './pages/BookDetailPage'
 import { BooksPage } from './pages/BooksPage'
 import { ChapterAgentPage } from './pages/ChapterAgentPage'
@@ -53,6 +54,7 @@ function App() {
                   element={<ChapterAssessmentPage />}
                 />
                 <Route path="books" element={<BooksPage />} />
+                <Route path="assessments" element={<AssessmentsPage />} />
                 <Route path="books/:bookId" element={<BookDetailPage />} />
                 <Route element={<RequireAdmin />}>
                   <Route path="books/upload" element={<UploadBookPage />} />

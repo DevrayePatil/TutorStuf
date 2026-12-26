@@ -138,6 +138,41 @@ class BookChunkSearchResult(BaseModel):
     similarity: float
 
 
+class TutorMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class TutorRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    chapter_id: str | None = None
+    history: list[TutorMessage] = Field(default_factory=list, max_length=12)
+
+
+class TutorSource(BaseModel):
+    chapter_id: str
+    chapter_number: int
+    chapter_title: str
+    page_number: int
+    excerpt: str
+    similarity: float | None = None
+
+
+class TutorResponse(BaseModel):
+    answer: str
+    sources: list[TutorSource]
+    retrieval_mode: Literal["chunks", "chapter_text"]
+
+
+class TutorMessagePublic(BaseModel):
+    id: str
+    role: Literal["user", "assistant"]
+    content: str
+    sources: list[TutorSource] = Field(default_factory=list)
+    retrieval_mode: Literal["chunks", "chapter_text"] | None = None
+    created_at: str
+
+
 class ExtractedConcept(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     explanation: str = Field(min_length=1)
@@ -150,3 +185,74 @@ class ExtractedConcept(BaseModel):
 class ExtractedChapterAnalysis(BaseModel):
     summary: str = Field(default="")
     concepts: list[ExtractedConcept] = Field(default_factory=list)
+
+
+class ChapterAssessmentRequest(BaseModel):
+    question_count: int = Field(default=6, ge=3, le=15)
+
+
+class GeneratedAssessmentQuestion(BaseModel):
+    question: str = Field(min_length=1)
+    options: list[str] = Field(min_length=4, max_length=4)
+    correct_index: int = Field(ge=0, le=3)
+    explanation: str = Field(min_length=1)
+    difficulty: ConceptDifficulty = "intermediate"
+    page_ref: int | None = None
+
+
+class GeneratedChapterAssessment(BaseModel):
+    questions: list[GeneratedAssessmentQuestion] = Field(default_factory=list)
+
+
+class AssessmentQuestionPublic(BaseModel):
+    id: str
+    question: str
+    options: list[str]
+    correct_index: int
+    explanation: str
+    difficulty: ConceptDifficulty
+    page_ref: int | None = None
+
+
+class ChapterAssessmentResponse(BaseModel):
+    id: str = ""
+    book_id: str
+    chapter_id: str
+    chapter_number: int
+    chapter_title: str
+    questions: list[AssessmentQuestionPublic]
+    created_at: str = ""
+    latest_attempt: "AssessmentAttemptPublic | None" = None
+
+
+class AssessmentAttemptRequest(BaseModel):
+    answers: dict[str, int] = Field(default_factory=dict)
+
+
+class AssessmentAttemptPublic(BaseModel):
+    id: str
+    assessment_id: str
+    score: int
+    total_questions: int
+    score_percent: int
+    answers: dict[str, int]
+    completed_at: str
+
+
+class CompletedAssessmentItem(BaseModel):
+    attempt_id: str
+    assessment_id: str
+    book_id: str
+    book_title: str
+    book_subject: str | None = None
+    chapter_id: str
+    chapter_number: int
+    chapter_title: str
+    score: int
+    total_questions: int
+    score_percent: int
+    completed_at: str
+
+
+class UserLibraryResponse(BaseModel):
+    book_ids: list[str] = Field(default_factory=list)

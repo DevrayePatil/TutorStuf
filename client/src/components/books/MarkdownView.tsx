@@ -29,8 +29,8 @@ const UL_ITEM_RE = /^\s*[-*+]\s+(.*)$/
 const OL_ITEM_RE = /^\s*(\d+)[.)]\s+(.*)$/
 const TABLE_SEP_RE = /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/
 
-const INLINE_TOKEN_RE =
-  /(`[^`\n]+`|\*\*\*[^*\n]+\*\*\*|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|\[[^\]]+\]\([^)\s]+\))/g
+const INLINE_TOKEN_SOURCE =
+  '(`[^`\\n]+`|\\*\\*\\*[^*\\n]+\\*\\*\\*|\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|\\*[^*\\n]+\\*|_[^_\\n]+_|<u>[\\s\\S]*?<\\/u>|<b>[\\s\\S]*?<\\/b>|<strong>[\\s\\S]*?<\\/strong>|<i>[\\s\\S]*?<\\/i>|<em>[\\s\\S]*?<\\/em>|<sub>[\\s\\S]*?<\\/sub>|<sup>[\\s\\S]*?<\\/sup>|\\[[^\\]]+\\]\\([^)\\s]+\\))'
 
 function isSafeHref(url: string): boolean {
   const trimmed = url.trim().toLowerCase()
@@ -41,13 +41,15 @@ function isSafeHref(url: string): boolean {
   )
 }
 
-function renderInline(text: string, keyPrefix: string): ReactNode[] {
+function renderInline(text: string, keyPrefix: string, depth = 0): ReactNode[] {
+  if (depth > 4) return [text]
   const nodes: ReactNode[] = []
   let lastIndex = 0
   let tokenIndex = 0
 
-  INLINE_TOKEN_RE.lastIndex = 0
-  let match: RegExpExecArray | null = INLINE_TOKEN_RE.exec(text)
+  // Create a local RegExp per call so recursive calls never share lastIndex.
+  const tokenRe = new RegExp(INLINE_TOKEN_SOURCE, 'gi')
+  let match: RegExpExecArray | null = tokenRe.exec(text)
 
   while (match !== null) {
     if (match.index > lastIndex) {
@@ -55,6 +57,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     }
 
     const token = match[0]
+    const lower = token.toLowerCase()
     const key = `${keyPrefix}-${tokenIndex++}`
 
     if (token.startsWith('`') && token.endsWith('`')) {
@@ -69,7 +72,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     } else if (token.startsWith('***') && token.endsWith('***')) {
       nodes.push(
         <strong key={key} className="font-semibold text-on-surface">
-          <em>{token.slice(3, -3)}</em>
+          <em>{renderInline(token.slice(3, -3), key, depth + 1)}</em>
         </strong>,
       )
     } else if (
@@ -78,7 +81,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     ) {
       nodes.push(
         <strong key={key} className="font-semibold text-on-surface">
-          {token.slice(2, -2)}
+          {renderInline(token.slice(2, -2), key, depth + 1)}
         </strong>,
       )
     } else if (
@@ -87,9 +90,39 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     ) {
       nodes.push(
         <em key={key} className="italic">
-          {token.slice(1, -1)}
+          {renderInline(token.slice(1, -1), key, depth + 1)}
         </em>,
       )
+    } else if (lower.startsWith('<u>') && lower.endsWith('</u>')) {
+      nodes.push(
+        <u key={key} className="underline decoration-outline-variant underline-offset-2">
+          {renderInline(token.slice(3, -4), key, depth + 1)}
+        </u>,
+      )
+    } else if (
+      (lower.startsWith('<b>') && lower.endsWith('</b>')) ||
+      (lower.startsWith('<strong>') && lower.endsWith('</strong>'))
+    ) {
+      const inner = lower.startsWith('<b>') ? token.slice(3, -4) : token.slice(8, -9)
+      nodes.push(
+        <strong key={key} className="font-semibold text-on-surface">
+          {renderInline(inner, key, depth + 1)}
+        </strong>,
+      )
+    } else if (
+      (lower.startsWith('<i>') && lower.endsWith('</i>')) ||
+      (lower.startsWith('<em>') && lower.endsWith('</em>'))
+    ) {
+      const inner = lower.startsWith('<i>') ? token.slice(3, -4) : token.slice(4, -5)
+      nodes.push(
+        <em key={key} className="italic">
+          {renderInline(inner, key, depth + 1)}
+        </em>,
+      )
+    } else if (lower.startsWith('<sub>') && lower.endsWith('</sub>')) {
+      nodes.push(<sub key={key}>{renderInline(token.slice(5, -6), key, depth + 1)}</sub>)
+    } else if (lower.startsWith('<sup>') && lower.endsWith('</sup>')) {
+      nodes.push(<sup key={key}>{renderInline(token.slice(5, -6), key, depth + 1)}</sup>)
     } else if (token.startsWith('[')) {
       const linkMatch = token.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/)
       if (linkMatch && isSafeHref(linkMatch[2])) {
@@ -101,7 +134,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
             rel="noreferrer"
             className="text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
           >
-            {linkMatch[1]}
+            {renderInline(linkMatch[1], key, depth + 1)}
           </a>,
         )
       } else {
@@ -112,7 +145,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     }
 
     lastIndex = match.index + token.length
-    match = INLINE_TOKEN_RE.exec(text)
+    match = tokenRe.exec(text)
   }
 
   if (lastIndex < text.length) {
@@ -316,6 +349,7 @@ export function MarkdownView({
             return (
               <div
                 key={key}
+                data-tts-ignore="true"
                 className="my-gutter-xs flex items-center gap-gutter-sm first:mt-0"
               >
                 <span className="h-px flex-1 bg-surface-container-highest" />
@@ -341,6 +375,7 @@ export function MarkdownView({
             return (
               <div
                 key={key}
+                data-tts-ignore="true"
                 className="inline-flex w-fit items-center gap-gutter-xs rounded-md bg-secondary-container/40 px-gutter-sm py-gutter-xs font-body text-label-sm text-on-secondary-container"
               >
                 <Icon name="info" className="text-[14px]" />
