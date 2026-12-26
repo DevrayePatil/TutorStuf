@@ -1,4 +1,4 @@
-import { ApiError, apiRequest, extractErrorMessage, tryRefreshSession } from './api'
+import { apiClient, apiRequest } from './api'
 
 export interface TtsVoice {
   id: string
@@ -30,50 +30,21 @@ export async function listTtsVoices(signal?: AbortSignal): Promise<TtsVoicesResp
   })
 }
 
-async function fetchSpeechBlob(input: TtsSpeechInput): Promise<Response> {
-  return fetch('/api/tts/speech', {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    signal: input.signal,
-    body: JSON.stringify({
+export async function synthesizeSpeech(input: TtsSpeechInput): Promise<Blob> {
+  const response = await apiClient.post<Blob>(
+    '/api/tts/speech',
+    {
       text: input.text,
       voice: input.voice,
       speed: input.speed ?? 1.0,
       lang: input.lang,
-    }),
-  })
-}
+    },
+    {
+      responseType: 'blob',
+      signal: input.signal,
+      timeout: 60_000,
+    },
+  )
 
-export async function synthesizeSpeech(input: TtsSpeechInput): Promise<Blob> {
-  let response: Response
-  try {
-    response = await fetchSpeechBlob(input)
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') {
-      throw error
-    }
-    throw new ApiError(0, 'Unable to reach the server. Please check that the API is running.')
-  }
-
-  if (response.status === 401) {
-    const refreshed = await tryRefreshSession()
-    if (refreshed) {
-      response = await fetchSpeechBlob(input)
-    }
-  }
-
-  if (!response.ok) {
-    let payload: unknown = null
-    const contentType = response.headers.get('content-type') ?? ''
-    if (contentType.includes('application/json')) {
-      payload = await response.json().catch(() => null)
-    }
-    throw new ApiError(
-      response.status,
-      extractErrorMessage(payload, `Speech generation failed (${response.status})`),
-    )
-  }
-
-  return response.blob()
+  return response.data
 }
