@@ -62,6 +62,8 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(body["user"]["study_track"], "cs")
         self.assertEqual(body["user"]["role"], "user")
         self.assertIn("access_token", body)
+        self.assertIn("refresh_token", body)
+        self.assertTrue(body["refresh_token"])
         self.assertEqual(body["token_type"], "bearer")
         set_cookie_headers = res.headers.get_list("set-cookie")
         self.assertTrue(
@@ -297,6 +299,55 @@ class AuthApiTests(unittest.TestCase):
                     self.assertIn("path=/", lower)
             finally:
                 self.app.dependency_overrides[get_settings] = lambda: self.settings
+
+    def test_bearer_only_auth_refresh_and_logout_without_cookies(self) -> None:
+        with TestClient(self.app) as client:
+            reg = client.post(
+                "/api/auth/register",
+                json={
+                    "name": "Grace Hopper",
+                    "email": "grace@example.edu",
+                    "study_track": "cs",
+                    "password": "supersecret123",
+                },
+            )
+            self.assertEqual(reg.status_code, 201, reg.text)
+            body = reg.json()
+            access = body["access_token"]
+            refresh = body["refresh_token"]
+            self.assertTrue(access)
+            self.assertTrue(refresh)
+
+            # Simulate browser blocking third-party cookies.
+            client.cookies.clear()
+
+            me = client.get(
+                "/api/auth/me",
+                headers={"Authorization": f"Bearer {access}"},
+            )
+            self.assertEqual(me.status_code, 200, me.text)
+
+            refreshed = client.post(
+                "/api/auth/refresh",
+                json={"refresh_token": refresh},
+            )
+            self.assertEqual(refreshed.status_code, 200, refreshed.text)
+            new_refresh = refreshed.json()["refresh_token"]
+            self.assertTrue(new_refresh)
+            self.assertNotEqual(new_refresh, refresh)
+
+            client.cookies.clear()
+            logout = client.post(
+                "/api/auth/logout",
+                json={"refresh_token": new_refresh},
+            )
+            self.assertEqual(logout.status_code, 204)
+
+            replay = client.post(
+                "/api/auth/refresh",
+                json={"refresh_token": new_refresh},
+            )
+            self.assertEqual(replay.status_code, 401)
 
 
 if __name__ == "__main__":

@@ -59,5 +59,6 @@ class UserPublic(BaseModel):
 class AuthResponse(BaseModel):
     user: UserPublic
     access_token: str
+    refresh_token: str | None = None
     token_type: Literal["bearer"] = "bearer"
     expires_in: int

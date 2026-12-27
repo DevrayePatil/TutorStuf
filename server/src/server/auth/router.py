@@ -115,6 +115,7 @@ def _issue_session(
     return AuthResponse(
         user=UserPublic.model_validate(user),
         access_token=access_token,
+        refresh_token=raw_refresh,
         expires_in=expires_in,
     )
 
@@ -210,6 +211,7 @@ def refresh_session(
     return AuthResponse(
         user=UserPublic.model_validate(user),
         access_token=access_token,
+        refresh_token=new_refresh,
         expires_in=expires_in,
     )
 
@@ -219,8 +221,11 @@ def logout(
     request: Request,
     response: Response,
     settings: Annotated[Settings, Depends(get_settings)],
+    payload: RefreshRequest | None = None,
 ) -> None:
-    raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
+    raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME) or (
+        payload.refresh_token if payload else None
+    )
     if raw_refresh:
         revoke_refresh_token(
             settings.resolved_database_url,

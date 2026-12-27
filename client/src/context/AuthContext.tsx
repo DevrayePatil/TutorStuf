@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { apiRequest } from '../lib/api'
+import { apiRequest, clearAuthTokens, getRefreshToken, setAuthTokens } from '../lib/api'
 import type {
   AuthResponse,
   LoginInput,
@@ -45,6 +45,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       method: 'POST',
       body: JSON.stringify(input),
     })
+    setAuthTokens({
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token ?? null,
+    })
     setUser(data.user)
     return data.user
   }, [])
@@ -54,14 +58,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       method: 'POST',
       body: JSON.stringify(input),
     })
+    setAuthTokens({
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token ?? null,
+    })
     setUser(data.user)
     return data.user
   }, [])
 
   const logout = useCallback(async (): Promise<void> => {
+    const refreshToken = getRefreshToken()
     try {
-      await apiRequest<void>('/api/auth/logout', { method: 'POST' })
+      await apiRequest<void>('/api/auth/logout', {
+        method: 'POST',
+        body: refreshToken ? JSON.stringify({ refresh_token: refreshToken }) : undefined,
+      })
     } finally {
+      clearAuthTokens()
       setUser(null)
     }
   }, [])

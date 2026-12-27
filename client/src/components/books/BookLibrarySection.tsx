@@ -2,6 +2,11 @@ import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Badge, Button, Card, Icon, Skeleton, Tabs } from '../ui'
 import type { TabOption } from '../ui'
+import {
+  downloadAuthorizedFile,
+  openAuthorizedFileInNewTab,
+  useAuthorizedBlobUrl,
+} from '../../lib/authFiles'
 import { getFileContentUrl } from '../../lib/filesApi'
 import {
   formatFileSize,
@@ -43,6 +48,10 @@ export function BookLibrarySection({
   const [fileFilter, setFileFilter] = useState<FileFilter>('pdf')
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  const previewUrl = previewFile ? getFileContentUrl(previewFile.id, true) : null
+  const preview = useAuthorizedBlobUrl(previewUrl)
 
   const pdfFiles = useMemo(() => files.filter(isPdfFile), [files])
   const hasOtherFiles = files.length > pdfFiles.length
@@ -94,15 +103,19 @@ export function BookLibrarySection({
             </div>
 
             <div className="flex items-center gap-gutter-sm">
-              <a
-                href={getFileContentUrl(previewFile.id, true)}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-gutter-xs rounded-md border border-outline-variant bg-surface-container-lowest px-gutter-md py-gutter-xs font-body text-label-sm text-on-surface transition-colors duration-[120ms] hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setActionError(null)
+                  void openAuthorizedFileInNewTab(getFileContentUrl(previewFile.id, true)).catch(
+                    () => setActionError('Could not open file in a new tab.'),
+                  )
+                }}
               >
                 <Icon name="open_in_new" className="text-[16px]" />
                 <span>Open in new tab</span>
-              </a>
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"
@@ -115,11 +128,21 @@ export function BookLibrarySection({
             </div>
           </div>
 
-          <iframe
-            title={`Preview of ${previewFile.original_filename}`}
-            src={getFileContentUrl(previewFile.id, true)}
-            className="h-[32rem] w-full bg-surface-container-lowest"
-          />
+          {preview.isLoading ? (
+            <div className="flex h-[32rem] w-full items-center justify-center bg-surface-container-lowest font-body text-body-md text-on-surface-variant">
+              Loading PDF preview...
+            </div>
+          ) : preview.error || !preview.blobUrl ? (
+            <div className="flex h-[32rem] w-full items-center justify-center bg-surface-container-lowest p-gutter-lg font-body text-body-md text-error">
+              {preview.error ?? 'Unable to load PDF preview.'}
+            </div>
+          ) : (
+            <iframe
+              title={`Preview of ${previewFile.original_filename}`}
+              src={preview.blobUrl}
+              className="h-[32rem] w-full bg-surface-container-lowest"
+            />
+          )}
         </Card>
       ) : null}
 
@@ -144,18 +167,24 @@ export function BookLibrarySection({
           ) : null}
         </div>
 
-        {error ? (
+        {error || actionError ? (
           <div
             role="alert"
             className="flex flex-wrap items-center justify-between gap-gutter-sm rounded-md border border-error/25 bg-error-container px-gutter-md py-gutter-sm font-body text-body-md text-on-error-container"
           >
             <div className="flex items-center gap-gutter-sm">
               <Icon name="error" className="shrink-0 text-[18px]" />
-              <span>{error}</span>
+              <span>{error ?? actionError}</span>
             </div>
-            <Button variant="secondary" size="sm" onClick={onRetry}>
-              Retry
-            </Button>
+            {error ? (
+              <Button variant="secondary" size="sm" onClick={onRetry}>
+                Retry
+              </Button>
+            ) : (
+              <Button variant="ghost" size="sm" onClick={() => setActionError(null)}>
+                Dismiss
+              </Button>
+            )}
           </div>
         ) : null}
 
@@ -259,14 +288,20 @@ export function BookLibrarySection({
                           </Button>
                         ) : null}
 
-                        <a
-                          href={getFileContentUrl(file.id, false)}
-                          download={file.original_filename}
-                          className="inline-flex items-center gap-gutter-xs rounded-md border border-outline-variant bg-surface-container-lowest px-gutter-md py-gutter-xs font-body text-label-sm text-on-surface transition-colors duration-[120ms] hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            setActionError(null)
+                            void downloadAuthorizedFile(
+                              getFileContentUrl(file.id, false),
+                              file.original_filename,
+                            ).catch(() => setActionError(`Could not download "${file.original_filename}".`))
+                          }}
                         >
                           <Icon name="download" className="text-[16px]" />
                           <span>Download</span>
-                        </a>
+                        </Button>
                       </div>
 
                       {canManage && onDelete ? (

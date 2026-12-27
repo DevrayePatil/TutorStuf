@@ -121,11 +121,76 @@ export function resolveApiUrl(path: string): string {
   return `${API_BASE_URL}${normalizedPath}`
 }
 
+const ACCESS_TOKEN_STORAGE_KEY = 'tutorstuf_access_token'
+const REFRESH_TOKEN_STORAGE_KEY = 'tutorstuf_refresh_token'
+
+function readStorage(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeStorage(key: string, value: string | null): void {
+  try {
+    if (value) {
+      window.localStorage.setItem(key, value)
+    } else {
+      window.localStorage.removeItem(key)
+    }
+  } catch {
+    // Ignore storage errors (e.g. privacy mode restrictions).
+  }
+}
+
+let inMemoryAccessToken: string | null = null
+let inMemoryRefreshToken: string | null = null
+
+export function getAccessToken(): string | null {
+  if (inMemoryAccessToken === null) {
+    inMemoryAccessToken = readStorage(ACCESS_TOKEN_STORAGE_KEY)
+  }
+  return inMemoryAccessToken
+}
+
+export function getRefreshToken(): string | null {
+  if (inMemoryRefreshToken === null) {
+    inMemoryRefreshToken = readStorage(REFRESH_TOKEN_STORAGE_KEY)
+  }
+  return inMemoryRefreshToken
+}
+
+export function setAuthTokens(tokens: {
+  accessToken: string | null
+  refreshToken?: string | null
+}): void {
+  inMemoryAccessToken = tokens.accessToken
+  writeStorage(ACCESS_TOKEN_STORAGE_KEY, tokens.accessToken)
+  if (tokens.refreshToken !== undefined) {
+    inMemoryRefreshToken = tokens.refreshToken
+    writeStorage(REFRESH_TOKEN_STORAGE_KEY, tokens.refreshToken)
+  }
+}
+
+export function clearAuthTokens(): void {
+  inMemoryAccessToken = null
+  inMemoryRefreshToken = null
+  writeStorage(ACCESS_TOKEN_STORAGE_KEY, null)
+  writeStorage(REFRESH_TOKEN_STORAGE_KEY, null)
+}
+
 const NO_REFRESH_PATHS = new Set([
   '/api/auth/login',
   '/api/auth/register',
   '/api/auth/refresh',
   '/api/auth/logout',
+])
+
+const NO_AUTH_HEADER_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/refresh',
 ])
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000
@@ -163,17 +228,38 @@ export const apiClient = axios.create({
   timeout: DEFAULT_REQUEST_TIMEOUT_MS,
 })
 
+interface RefreshPayload {
+  access_token: string
+  refresh_token?: string | null
+}
+
 let inFlightRefresh: Promise<boolean> | null = null
 
 export async function tryRefreshSession(): Promise<boolean> {
   if (!inFlightRefresh) {
+    const refreshToken = getRefreshToken()
     const refreshConfig: AxiosRequestConfig & { _skipAuthRefresh: boolean } = {
       _skipAuthRefresh: true,
     }
     inFlightRefresh = apiClient
-      .post('/api/auth/refresh', undefined, refreshConfig)
-      .then(() => true)
-      .catch(() => false)
+      .post<RefreshPayload>(
+        '/api/auth/refresh',
+        refreshToken ? { refresh_token: refreshToken } : undefined,
+        refreshConfig,
+      )
+      .then((response) => {
+        if (response.data?.access_token) {
+          setAuthTokens({
+            accessToken: response.data.access_token,
+            refreshToken: response.data.refresh_token,
+          })
+        }
+        return true
+      })
+      .catch(() => {
+        clearAuthTokens()
+        return false
+      })
       .finally(() => {
         inFlightRefresh = null
       })
@@ -185,6 +271,16 @@ apiClient.interceptors.request.use((config) => {
   const trackedConfig = config as RetryableRequestConfig
   trackedConfig._requestId = nextRequestId++
   trackedConfig._startTime = performance.now()
+
+  const pathname = getRequestPathname(trackedConfig.url)
+  const accessToken = getAccessToken()
+  if (accessToken && !NO_AUTH_HEADER_PATHS.has(pathname)) {
+    const headers = AxiosHeaders.from(trackedConfig.headers)
+    if (trackedConfig._retry || !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${accessToken}`)
+    }
+    trackedConfig.headers = headers
+  }
 
   if (API_LOGGING_ENABLED) {
     const prefix = `[API #${trackedConfig._requestId}] --> ${formatTarget(trackedConfig)}`

@@ -9,7 +9,12 @@ import { MarkdownView } from '../components/books/MarkdownView'
 import { Badge, Button, Card, Icon, Input, Skeleton, Tabs } from '../components/ui'
 import type { TabOption } from '../components/ui'
 import { useAuth } from '../context/useAuth'
-import { ApiError } from '../lib/api'
+import { ApiError, resolveApiUrl } from '../lib/api'
+import {
+  downloadAuthorizedFile,
+  openAuthorizedFileInNewTab,
+  useAuthorizedBlobUrl,
+} from '../lib/authFiles'
 import {
   deleteBook,
   generateChapterAssessment,
@@ -37,6 +42,38 @@ import type {
   ChapterDetail,
 } from '../types/books'
 import { formatFileSize } from '../types/files'
+
+function AuthorizedAssetItem({ asset }: { asset: BookAsset }) {
+  const assetUrl = resolveApiUrl(asset.url)
+  const { blobUrl, isLoading } = useAuthorizedBlobUrl(assetUrl)
+
+  return (
+    <li className="overflow-hidden rounded-lg border border-outline-variant bg-surface-container-low">
+      <button
+        type="button"
+        onClick={() => void openAuthorizedFileInNewTab(assetUrl)}
+        className="block w-full cursor-pointer bg-surface-container-lowest p-gutter-xs"
+      >
+        {blobUrl ? (
+          <img
+            src={blobUrl}
+            alt={asset.caption ?? `Figure on page ${asset.page_number}`}
+            loading="lazy"
+            className="h-28 w-full object-contain"
+          />
+        ) : (
+          <div className="flex h-28 w-full items-center justify-center font-body text-label-sm text-on-surface-variant">
+            {isLoading ? 'Loading figure...' : 'Preview unavailable'}
+          </div>
+        )}
+      </button>
+      <div className="p-gutter-xs font-body text-label-sm text-on-surface-variant">
+        <span className="font-metric tabular-nums">p. {asset.page_number}</span>
+        {asset.caption ? ` · ${asset.caption}` : ''}
+      </div>
+    </li>
+  )
+}
 
 export function BookDetailPage() {
   const { bookId } = useParams<{ bookId: string }>()
@@ -78,6 +115,9 @@ export function BookDetailPage() {
   const [searchResults, setSearchResults] = useState<BookChunkSearchResult[] | null>(null)
   const [isSearching, setIsSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
+
+  const pdfPreviewUrl = isAdmin && showPdf && book ? getFileContentUrl(book.file_id, true) : null
+  const pdfPreview = useAuthorizedBlobUrl(pdfPreviewUrl)
 
   const loadBook = useCallback(async (id: string, signal?: AbortSignal) => {
     try {
@@ -436,14 +476,25 @@ export function BookDetailPage() {
                 <Icon name="picture_as_pdf" className="text-[18px]" />
                 <span>{showPdf ? 'Hide PDF' : 'Preview PDF'}</span>
               </Button>
-              <a
-                href={getFileContentUrl(book.file_id, false)}
-                download={book.original_filename}
-                className="inline-flex items-center gap-gutter-xs rounded-md border border-outline-variant bg-surface-container-lowest px-gutter-md py-gutter-sm font-body text-label-lg font-semibold text-on-surface transition-colors duration-[120ms] hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={() => {
+                  void downloadAuthorizedFile(
+                    getFileContentUrl(book.file_id, false),
+                    book.original_filename,
+                  ).catch((err: unknown) => {
+                    setError(
+                      err instanceof ApiError
+                        ? err.message
+                        : 'Could not download the PDF file.',
+                    )
+                  })
+                }}
               >
                 <Icon name="download" className="text-[18px]" />
                 <span>Download</span>
-              </a>
+              </Button>
               {confirmDelete ? (
                 <div className="flex items-center gap-gutter-xs">
                   <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
@@ -488,12 +539,22 @@ export function BookDetailPage() {
       {/* Inline PDF Viewer (Admin only) */}
       {isAdmin && showPdf ? (
         <Card padding="none" variant="highlight" className="overflow-hidden">
-          <iframe
-            key={pdfPage}
-            title={`Preview of ${book.original_filename}`}
-            src={`${getFileContentUrl(book.file_id, true)}#page=${pdfPage}`}
-            className="h-[34rem] w-full bg-surface-container-lowest"
-          />
+          {pdfPreview.isLoading ? (
+            <div className="flex h-[34rem] w-full items-center justify-center bg-surface-container-lowest font-body text-body-md text-on-surface-variant">
+              Loading PDF preview...
+            </div>
+          ) : pdfPreview.error || !pdfPreview.blobUrl ? (
+            <div className="flex h-[34rem] w-full items-center justify-center bg-surface-container-lowest p-gutter-lg font-body text-body-md text-error">
+              {pdfPreview.error ?? 'Unable to load PDF preview.'}
+            </div>
+          ) : (
+            <iframe
+              key={pdfPage}
+              title={`Preview of ${book.original_filename}`}
+              src={`${pdfPreview.blobUrl}#page=${pdfPage}`}
+              className="h-[34rem] w-full bg-surface-container-lowest"
+            />
+          )}
         </Card>
       ) : null}
 
@@ -550,12 +611,21 @@ export function BookDetailPage() {
                 icon: 'description',
               }
               return (
-                <a
+                <button
                   key={art.id}
-                  href={getBookArtifactUrl(book.id, art.artifact_type)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="group flex items-start gap-gutter-sm rounded-lg border border-outline-variant bg-surface-container-low p-gutter-md transition-colors duration-[120ms] hover:border-primary hover:bg-surface-variant/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  type="button"
+                  onClick={() => {
+                    void openAuthorizedFileInNewTab(
+                      getBookArtifactUrl(book.id, art.artifact_type),
+                    ).catch((err: unknown) => {
+                      setError(
+                        err instanceof ApiError
+                          ? err.message
+                          : 'Could not open this artifact.',
+                      )
+                    })
+                  }}
+                  className="group flex cursor-pointer items-start gap-gutter-sm rounded-lg border border-outline-variant bg-surface-container-low p-gutter-md text-left transition-colors duration-[120ms] hover:border-primary hover:bg-surface-variant/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-container-lowest text-primary">
                     <Icon name={meta.icon} className="text-[18px]" />
@@ -577,7 +647,7 @@ export function BookDetailPage() {
                       {formatFileSize(art.size_bytes)}
                     </span>
                   </div>
-                </a>
+                </button>
               )
             })}
           </div>
@@ -589,20 +659,7 @@ export function BookDetailPage() {
               </h3>
               <ul className="grid grid-cols-2 gap-gutter-md sm:grid-cols-4">
                 {assets.map((asset) => (
-                  <li key={asset.id} className="overflow-hidden rounded-lg border border-outline-variant bg-surface-container-low">
-                    <a href={asset.url} target="_blank" rel="noreferrer" className="block">
-                      <img
-                        src={asset.url}
-                        alt={asset.caption ?? `Figure on page ${asset.page_number}`}
-                        loading="lazy"
-                        className="h-28 w-full object-contain bg-surface-container-lowest p-gutter-xs"
-                      />
-                    </a>
-                    <div className="p-gutter-xs font-body text-label-sm text-on-surface-variant">
-                      <span className="font-metric tabular-nums">p. {asset.page_number}</span>
-                      {asset.caption ? ` · ${asset.caption}` : ''}
-                    </div>
-                  </li>
+                  <AuthorizedAssetItem key={asset.id} asset={asset} />
                 ))}
               </ul>
             </div>
