@@ -13,7 +13,7 @@ _DUMMY_HASH = _password_hash.hash("timing-equalization-placeholder")
 
 ACCESS_COOKIE_NAME = "access_token"
 REFRESH_COOKIE_NAME = "refresh_token"
-REFRESH_COOKIE_PATH = "/api/auth"
+REFRESH_COOKIE_PATH = "/"
 
 
 def hash_password(password: str) -> str:

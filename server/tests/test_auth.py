@@ -249,6 +249,55 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(second.id, admin.id)
         self.assertEqual(second.role, "admin")
 
+    def test_cookie_flags_for_development_and_production(self) -> None:
+        # Development / test defaults: SameSite=lax, not Secure, Path=/
+        dev_res = self._register(email="devcookie@example.edu")
+        self.assertEqual(dev_res.status_code, 201, dev_res.text)
+        dev_cookies = dev_res.headers.get_list("set-cookie")
+        for cookie_name in ("access_token=", "refresh_token="):
+            header = next(h for h in dev_cookies if h.startswith(cookie_name))
+            lower = header.lower()
+            self.assertIn("httponly", lower)
+            self.assertIn("samesite=lax", lower)
+            self.assertIn("path=/", lower)
+            self.assertNotIn("; secure", lower)
+
+        # Production via ENVIRONMENT=production or APP_ENV=production: SameSite=none, Secure, Path=/
+        for app_env, environment in (
+            ("production", ""),
+            ("development", "production"),
+        ):
+            prod_settings = Settings(
+                _env_file=None,
+                app_env=app_env,
+                environment=environment,
+                database_url=self.db_url,
+                data_dir=self._tmpdir.name,
+                admin_password="",
+                jwt_secret_key="prod-secret-key-at-least-32-bytes-long",
+                cookie_secure=False,
+            )
+            self.app.dependency_overrides[get_settings] = lambda s=prod_settings: s
+            try:
+                prod_res = self.client.post(
+                    "/api/auth/login",
+                    json={
+                        "email": "devcookie@example.edu",
+                        "password": "supersecret123",
+                    },
+                )
+                self.assertEqual(prod_res.status_code, 200, prod_res.text)
+                prod_cookies = prod_res.headers.get_list("set-cookie")
+                for cookie_name in ("access_token=", "refresh_token="):
+                    header = next(h for h in prod_cookies if h.startswith(cookie_name))
+                    lower = header.lower()
+                    self.assertIn("httponly", lower)
+                    self.assertIn("samesite=none", lower)
+                    self.assertIn("secure", lower)
+                    self.assertIn("path=/", lower)
+            finally:
+                self.app.dependency_overrides[get_settings] = lambda: self.settings
+
 
 if __name__ == "__main__":
     unittest.main()

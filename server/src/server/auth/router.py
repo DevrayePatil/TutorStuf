@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
@@ -38,6 +38,13 @@ from server.security import (
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
+def _cookie_options(settings: Settings) -> tuple[bool, Literal["lax", "none"]]:
+    is_prod = settings.is_production
+    secure = True if is_prod else settings.cookie_secure
+    samesite: Literal["lax", "none"] = "none" if is_prod else "lax"
+    return secure, samesite
+
+
 def _set_auth_cookies(
     response: Response,
     *,
@@ -46,12 +53,13 @@ def _set_auth_cookies(
     refresh_token: str,
     settings: Settings,
 ) -> None:
+    secure, samesite = _cookie_options(settings)
     response.set_cookie(
         key=ACCESS_COOKIE_NAME,
         value=access_token,
         httponly=True,
-        samesite="lax",
-        secure=settings.cookie_secure,
+        secure=secure,
+        samesite=samesite,
         max_age=access_expires_in,
         path="/",
     )
@@ -59,27 +67,28 @@ def _set_auth_cookies(
         key=REFRESH_COOKIE_NAME,
         value=refresh_token,
         httponly=True,
-        samesite="lax",
-        secure=settings.cookie_secure,
+        secure=secure,
+        samesite=samesite,
         max_age=settings.refresh_token_expire_days * 24 * 60 * 60,
         path=REFRESH_COOKIE_PATH,
     )
 
 
 def _clear_auth_cookies(response: Response, settings: Settings) -> None:
+    secure, samesite = _cookie_options(settings)
     response.delete_cookie(
         key=ACCESS_COOKIE_NAME,
         path="/",
         httponly=True,
-        samesite="lax",
-        secure=settings.cookie_secure,
+        secure=secure,
+        samesite=samesite,
     )
     response.delete_cookie(
         key=REFRESH_COOKIE_NAME,
         path=REFRESH_COOKIE_PATH,
         httponly=True,
-        samesite="lax",
-        secure=settings.cookie_secure,
+        secure=secure,
+        samesite=samesite,
     )
 
 

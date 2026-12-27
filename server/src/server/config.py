@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     )
 
     app_env: str = "development"
+    environment: str = ""
     database_url: str = ""
     database_host: str = "127.0.0.1"
     database_port: int = 5432
@@ -64,6 +65,13 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 7
     cookie_secure: bool = False
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    @property
+    def is_production(self) -> bool:
+        return (
+            self.app_env.strip().lower() == "production"
+            or self.environment.strip().lower() == "production"
+        )
 
     @property
     def cors_origin_list(self) -> list[str]:
