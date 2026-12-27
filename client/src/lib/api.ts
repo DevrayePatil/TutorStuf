@@ -38,6 +38,81 @@ export function extractErrorMessage(payload: unknown, fallback: string): string 
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/+$/, '') ?? ''
 
+// Enabled by default to help test client-server connectivity; set VITE_API_LOGGING=false to disable.
+const API_LOGGING_ENABLED = import.meta.env.VITE_API_LOGGING?.trim().toLowerCase() !== 'false'
+
+const SENSITIVE_KEYS = new Set([
+  'password',
+  'current_password',
+  'new_password',
+  'confirm_password',
+  'token',
+  'access_token',
+  'refresh_token',
+  'secret',
+  'authorization',
+  'cookie',
+])
+
+let nextRequestId = 1
+
+function sanitizeForLog(value: unknown, depth = 0): unknown {
+  if (depth > 4 || value === null || value === undefined) {
+    return value
+  }
+  if (typeof value === 'string') {
+    if (value.startsWith('{') || value.startsWith('[')) {
+      try {
+        return sanitizeForLog(JSON.parse(value), depth + 1)
+      } catch {
+        return value
+      }
+    }
+    return value
+  }
+  if (typeof FormData !== 'undefined' && value instanceof FormData) {
+    const summary: Record<string, unknown> = {}
+    value.forEach((entry, key) => {
+      if (typeof File !== 'undefined' && entry instanceof File) {
+        summary[key] = `[File name=${entry.name} size=${entry.size} type=${entry.type || 'unknown'}]`
+      } else {
+        summary[key] = SENSITIVE_KEYS.has(key.toLowerCase()) ? '[REDACTED]' : entry
+      }
+    })
+    return summary
+  }
+  if (typeof Blob !== 'undefined' && value instanceof Blob) {
+    return `[Blob size=${value.size} type=${value.type || 'unknown'}]`
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeForLog(item, depth + 1))
+  }
+  if (typeof value === 'object') {
+    const output: Record<string, unknown> = {}
+    for (const [key, entry] of Object.entries(value)) {
+      output[key] = SENSITIVE_KEYS.has(key.toLowerCase())
+        ? '[REDACTED]'
+        : sanitizeForLog(entry, depth + 1)
+    }
+    return output
+  }
+  return value
+}
+
+function formatDuration(startTime: number | undefined): string {
+  if (startTime === undefined) return ''
+  return ` (${Math.round(performance.now() - startTime)}ms)`
+}
+
+function formatTarget(config: { baseURL?: string; url?: string; method?: string }): string {
+  const method = (config.method ?? 'GET').toUpperCase()
+  const url = config.url ?? ''
+  const fullUrl = config.baseURL && !/^https?:\/\//i.test(url)
+    ? `${config.baseURL.replace(/\/+$/, '')}${url.startsWith('/') ? url : `/${url}`}`
+    : url
+  return `${method} ${fullUrl}`
+}
+
 export function resolveApiUrl(path: string): string {
   if (!API_BASE_URL || /^https?:\/\//i.test(path)) {
     return path
@@ -58,6 +133,8 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 15_000
 interface RetryableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean
   _skipAuthRefresh?: boolean
+  _requestId?: number
+  _startTime?: number
 }
 
 function getRequestPathname(url: string | undefined): string {
@@ -104,10 +181,57 @@ export async function tryRefreshSession(): Promise<boolean> {
   return inFlightRefresh
 }
 
+apiClient.interceptors.request.use((config) => {
+  const trackedConfig = config as RetryableRequestConfig
+  trackedConfig._requestId = nextRequestId++
+  trackedConfig._startTime = performance.now()
+
+  if (API_LOGGING_ENABLED) {
+    const prefix = `[API #${trackedConfig._requestId}] --> ${formatTarget(trackedConfig)}`
+    const details: Record<string, unknown> = {}
+    if (trackedConfig.params !== undefined) {
+      details.params = sanitizeForLog(trackedConfig.params)
+    }
+    if (trackedConfig.data !== undefined) {
+      details.body = sanitizeForLog(trackedConfig.data)
+    }
+    if (trackedConfig._retry) {
+      details.retry = true
+    }
+    if (Object.keys(details).length > 0) {
+      console.info(prefix, details)
+    } else {
+      console.info(prefix)
+    }
+  }
+
+  return config
+})
+
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (API_LOGGING_ENABLED) {
+      const trackedConfig = response.config as RetryableRequestConfig
+      const id = trackedConfig._requestId ?? '?'
+      console.info(
+        `[API #${id}] <-- ${response.status} ${formatTarget(trackedConfig)}${formatDuration(trackedConfig._startTime)}`,
+        sanitizeForLog(response.data),
+      )
+    }
+    return response
+  },
   async (error: unknown) => {
     if (axios.isCancel(error)) {
+      if (API_LOGGING_ENABLED) {
+        const config = axios.isAxiosError(error)
+          ? (error.config as RetryableRequestConfig | undefined)
+          : undefined
+        if (config) {
+          console.info(
+            `[API #${config._requestId ?? '?'}] <-- CANCELED ${formatTarget(config)}${formatDuration(config._startTime)}`,
+          )
+        }
+      }
       return Promise.reject(new DOMException('Request canceled', 'AbortError'))
     }
 
@@ -117,6 +241,9 @@ apiClient.interceptors.response.use(
 
     const originalConfig = error.config as RetryableRequestConfig | undefined
     const pathname = getRequestPathname(originalConfig?.url)
+    const id = originalConfig?._requestId ?? '?'
+    const target = originalConfig ? formatTarget(originalConfig) : pathname
+    const duration = formatDuration(originalConfig?._startTime)
 
     if (
       error.response?.status === 401 &&
@@ -125,6 +252,9 @@ apiClient.interceptors.response.use(
       !originalConfig._skipAuthRefresh &&
       !NO_REFRESH_PATHS.has(pathname)
     ) {
+      if (API_LOGGING_ENABLED) {
+        console.warn(`[API #${id}] <-- 401 ${target}${duration} (attempting session refresh)`)
+      }
       originalConfig._retry = true
       const refreshed = await tryRefreshSession()
       if (refreshed) {
@@ -133,18 +263,35 @@ apiClient.interceptors.response.use(
     }
 
     if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+      if (API_LOGGING_ENABLED) {
+        console.error(`[API #${id}] <-- TIMEOUT ${target}${duration}`, {
+          code: error.code,
+          message: error.message,
+        })
+      }
       return Promise.reject(
         new ApiError(0, 'The server took too long to respond. Please check that the API is running.'),
       )
     }
 
     if (!error.response) {
+      if (API_LOGGING_ENABLED) {
+        console.error(`[API #${id}] <-- NETWORK ERROR ${target}${duration}`, {
+          code: error.code,
+          message: error.message,
+        })
+      }
       return Promise.reject(
         new ApiError(0, 'Unable to reach the server. Please check that the API is running.'),
       )
     }
 
     const payload = await resolveErrorPayload(error.response.data)
+    if (API_LOGGING_ENABLED) {
+      console.error(`[API #${id}] <-- ${error.response.status} ${target}${duration}`, {
+        data: sanitizeForLog(payload),
+      })
+    }
     return Promise.reject(
       new ApiError(
         error.response.status,
